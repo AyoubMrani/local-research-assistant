@@ -31,6 +31,7 @@ MODEL_PATHS = {
     "sensevoice": MODELS / "sensevoice",
     "embed": MODELS / "embed",
     "rerank": MODELS / "rerank",
+    "gender": MODELS / "gender",
     "llm_dir": MODELS / "llm",
 }
 

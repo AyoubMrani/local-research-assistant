@@ -175,14 +175,19 @@ def matrix_data(pid: str) -> dict:
     srcs = _sources(pid)
     rows: dict[str, dict] = {}
     cells: dict[str, dict[str, int]] = {}
+    infos: dict[str, dict] = {}
     for e in _excerpts(pid):
         src = srcs.get(e.source_id)
         if not src:
             continue
         name = speaker_name(src, e.speaker) if src.kind == "interview" else ""
         key = f"{src.id}|{e.speaker if src.kind == 'interview' else ''}"
+        if src.kind == "interview" and src.id not in infos:
+            infos[src.id] = (storage.read_transcript(pid, src.id) or {}).get("speaker_info") or {}
+        si = infos.get(src.id, {}).get(e.speaker, {}) if src.kind == "interview" else {}
         rows.setdefault(key, {"key": key, "source_id": src.id, "source_title": src.title,
-                              "kind": src.kind, "speaker": e.speaker, "participant": name or src.title})
+                              "kind": src.kind, "speaker": e.speaker, "participant": name or src.title,
+                              "role": si.get("role"), "voice": si.get("voice")})
         cells.setdefault(key, {})
         cells[key][e.code_id] = cells[key].get(e.code_id, 0) + 1
     ordered = sorted(rows.values(), key=lambda r: (r["source_title"].lower(), r["participant"].lower()))

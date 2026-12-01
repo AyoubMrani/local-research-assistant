@@ -75,12 +75,79 @@ def _process_interview(src: Source) -> None:
     storage.transcript_path(src.project_id, src.id).write_text(
         json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
 
-    _update(src, stage="Indexing", progress=0.94, duration=result["duration"],
+    _update(src, stage="Identifying narrator and speakers", progress=0.93, duration=result["duration"],
             languages=",".join(result["languages"]))
-    names = json.loads(src.speakers_json or "{}")
+    _add_roles(src, result)
+    _update(src, stage="Indexing", progress=0.96)
     delete_source(src.project_id, src.id)
-    n = add_chunks(src.project_id, interview_rows(src.id, src.title, result["turns"], names))
+    n = add_chunks(src.project_id, interview_rows(src.id, src.title, result["turns"], display_names(src, result)))
     _update(src, chunks=n)
+
+
+def display_names(src: Source, transcript: dict) -> dict[str, str]:
+    """Label -> how the assistant sees the speaker, e.g. "Carolyn Gusoff (CBS 2 News) [narrator]"."""
+    names = json.loads(src.speakers_json or "{}")
+    info = transcript.get("speaker_info") or {}
+    out = {}
+    for label in transcript.get("speakers", []):
+        name = names.get(label, label)
+        role = (info.get(label) or {}).get("role")
+        out[label] = f"{name} [{role}]" if role in ("narrator", "interviewer") else name
+    return out
+
+
+def _add_roles(src: Source, transcript: dict) -> None:
+    """Narrator / interviewer / participant (+ names stated in the recording). Needs the language model."""
+    from llm import server
+    from pipelines.audio.speakers import detect_roles
+
+    try:
+        if not server.is_up():
+            server.start()
+        roles = detect_roles(transcript["turns"], transcript["duration"])
+    except Exception as e:  # roles are a bonus: never fail the import because of them
+        print("role detection failed:", e)
+        return
+    info = transcript.setdefault("speaker_info", {})
+    for label, r in roles.items():
+        cur = info.setdefault(label, {})
+        if not cur.get("role_edited"):
+            cur.update(r)
+    storage.transcript_path(src.project_id, src.id).write_text(
+        json.dumps(transcript, ensure_ascii=False, indent=1), encoding="utf-8")
+    # Fill in names the recording states explicitly, but never overwrite a name the user chose.
+    names = json.loads(src.speakers_json or "{}")
+    changed = False
+    for label, r in roles.items():
+        if r.get("suggested_name") and label not in names:
+            names[label] = r["suggested_name"]
+            changed = True
+    if changed:
+        _update(src, speakers_json=json.dumps(names, ensure_ascii=False))
+
+
+def _analyze_speakers(src: Source) -> None:
+    """For interviews transcribed before speaker analysis existed (or to redo it)."""
+    from llm import server
+    from pipelines.audio.ingest import load_wav
+    from pipelines.audio.speakers import classify_voices
+
+    tr = storage.read_transcript(src.project_id, src.id)
+    if not tr:
+        return
+    _update(src, stage="Recognizing voices", progress=0.2)
+    server.stop()   # the voice model needs the GPU for a moment
+    voices = classify_voices(load_wav(storage.source_dir(src.project_id, src.id) / "audio.wav"), tr["turns"])
+    info = tr.setdefault("speaker_info", {})
+    for label, v in voices.items():
+        cur = info.setdefault(label, {})
+        if not cur.get("voice_edited"):
+            cur.update(v)
+    storage.transcript_path(src.project_id, src.id).write_text(json.dumps(tr, ensure_ascii=False, indent=1), encoding="utf-8")
+    _update(src, stage="Identifying narrator and speakers", progress=0.6)
+    _add_roles(src, tr)
+    _reindex_interview(src)
+    _update(src, stage="", progress=1.0)
 
 
 def _process_article(src: Source) -> None:
@@ -109,9 +176,10 @@ def _reindex_interview(src: Source) -> None:
     tr = storage.read_transcript(src.project_id, src.id)
     if not tr:
         return
-    names = json.loads(src.speakers_json or "{}")
+    with session() as s:
+        fresh = s.get(Source, src.id) or src     # names may have just changed
     delete_source(src.project_id, src.id)
-    add_chunks(src.project_id, interview_rows(src.id, src.title, tr["turns"], names))
+    add_chunks(src.project_id, interview_rows(src.id, src.title, tr["turns"], display_names(fresh, tr)))
 
 
 # ------------------------------------------------------------------ worker loop
@@ -132,6 +200,9 @@ def _worker() -> None:
             with gpu_lock:
                 if action == "reindex":
                     _reindex_interview(src)
+                elif action == "speakers":
+                    _analyze_speakers(src)
+                    events.publish("source", src.model_dump())
                 else:
                     _update(src, status="processing", stage="Starting", progress=0.0, error="")
                     if src.kind == "interview":

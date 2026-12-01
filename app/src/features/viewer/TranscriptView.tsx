@@ -1,13 +1,14 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, FastForward, LocateFixed, Pause, Pencil, Play, Plus, Quote, Rewind, Tag, X } from "lucide-react";
+import { FastForward, LocateFixed, Pause, Play, Plus, Quote, Rewind, Tag, X } from "lucide-react";
 import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import WaveSurfer from "wavesurfer.js";
 import { api, type Code, type Excerpt, type Turn } from "../../lib/api";
 import { DELIVERY_ICON, EMOTIONS, fmtTime, langName, speakerColor } from "../../lib/format";
 import { Chip, IconButton } from "../../components/ui";
+import { ROLE_META, type SpeakerFilter, SpeakersPanel } from "./SpeakersPanel";
 
 export type SeekTarget = { t: number; end?: number; key: number };
 
@@ -33,6 +34,7 @@ export function TranscriptView({
   const [follow, setFollow] = useState(!target);
   const [ready, setReady] = useState(false);
   const [selection, setSelection] = useState<Sel | null>(null);
+  const [filter, setFilter] = useState<SpeakerFilter>("all");
   const loaded = !!tr;
 
   // waveform + player (the container only exists once the transcript has loaded)
@@ -172,7 +174,14 @@ export function TranscriptView({
           )}
           {tr.languages.length > 0 && <div className="flex gap-1">{tr.languages.map((l) => <Chip key={l}>{langName(l)}</Chip>)}</div>}
         </div>
-        <Speakers sourceId={sourceId} speakers={tr.speakers} names={tr.names} />
+        <SpeakersPanel
+          sourceId={sourceId}
+          speakers={tr.speakers}
+          names={tr.names}
+          info={tr.speaker_info ?? {}}
+          filter={filter}
+          onFilter={setFilter}
+        />
         {!compact && (
           <p className="mt-2 flex items-center gap-1.5 text-[0.74rem] text-faint">
             <Tag size={12} /> Select any text to tag it with a theme.
@@ -182,9 +191,14 @@ export function TranscriptView({
 
       {/* turns */}
       <div ref={listRef} className="scroll-y flex-1 px-3 py-3" onWheel={() => setFollow(false)} onMouseUp={onMouseUp}>
-        {turns.map((t, i) => (
+        {turns.map((t, i) => {
+          const role = tr.speaker_info?.[t.speaker]?.role;
+          const isNarrator = role === "narrator" || role === "interviewer";
+          if ((filter === "participants" && isNarrator) || (filter === "narrator" && !isNarrator)) return null;
+          return (
           <TurnRow
             key={i}
+            role={isNarrator ? role : undefined}
             i={i}
             t={t}
             active={i === active}
@@ -198,7 +212,8 @@ export function TranscriptView({
             projectId={projectId}
             onSeek={seek}
           />
-        ))}
+          );
+        })}
       </div>
 
       <AnimatePresence>
@@ -352,8 +367,9 @@ function highlight(text: string, list: Excerpt[] | undefined, codeById: Map<stri
 }
 
 const TurnRow = memo(function TurnRow({
-  i, t, active, cited, firstCited, name, color, showLang, excerpts, codeById, projectId, onSeek,
+  i, t, active, cited, firstCited, name, color, showLang, excerpts, codeById, projectId, onSeek, role,
 }: {
+  role?: "narrator" | "interviewer";
   i: number; t: Turn; active: boolean; cited: boolean; firstCited: boolean; name: string; color: string; showLang: boolean;
   excerpts?: Excerpt[]; codeById: Map<string, Code>; projectId: string; onSeek: (t: number) => void;
 }) {
@@ -395,6 +411,11 @@ const TurnRow = memo(function TurnRow({
       <div className="mb-0.5 flex items-center gap-2">
         <span className="size-2 rounded-full" style={{ background: color, boxShadow: `0 0 6px ${color}` }} />
         <span className="text-[0.86rem] font-semibold" style={{ color }}>{name}</span>
+        {role && (
+          <span className="flex items-center gap-1 rounded-full bg-[var(--hover)] px-1.5 py-[1px] text-[0.64rem] font-semibold uppercase tracking-wide text-faint">
+            {ROLE_META[role].icon} {ROLE_META[role].label}
+          </span>
+        )}
         <span className="text-[0.76rem] tabular-nums text-faint">{fmtTime(t.start)}</span>
         {showLang && t.language && <span className="text-[0.68rem] font-semibold uppercase tracking-wide text-faint">{t.language}</span>}
         <div className="ml-auto flex flex-wrap justify-end gap-1">
@@ -425,45 +446,3 @@ const TurnRow = memo(function TurnRow({
     </div>
   );
 });
-
-function Speakers({ sourceId, speakers, names }: { sourceId: string; speakers: string[]; names: Record<string, string> }) {
-  const qc = useQueryClient();
-  const [editing, setEditing] = useState<string | null>(null);
-  const [draft, setDraft] = useState("");
-  const save = useMutation({
-    mutationFn: (next: Record<string, string>) => api.renameSpeakers(sourceId, next),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["transcript", sourceId] }),
-  });
-  const commit = (spk: string) => {
-    const next = { ...names, [spk]: draft.trim() };
-    if (!draft.trim()) delete next[spk];
-    save.mutate(next);
-    setEditing(null);
-  };
-
-  return (
-    <div className="mt-3 flex flex-wrap gap-1.5">
-      {speakers.map((s) => {
-        const color = speakerColor(s, speakers);
-        return editing === s ? (
-          <form key={s} onSubmit={(e) => { e.preventDefault(); commit(s); }} className="flex items-center gap-1 rounded-full py-0.5 pr-1 pl-3" style={{ background: `color-mix(in oklab, ${color} 15%, transparent)` }}>
-            <input autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={() => commit(s)} placeholder={s} className="w-32 bg-transparent text-[0.82rem] outline-none" />
-            <button type="submit" className="grid size-6 place-items-center rounded-full" style={{ color }}><Check size={14} /></button>
-          </form>
-        ) : (
-          <button
-            key={s}
-            onClick={() => { setEditing(s); setDraft(names[s] ?? ""); }}
-            className="press group flex items-center gap-1.5 rounded-full px-3 py-1 text-[0.82rem] font-medium"
-            style={{ color, background: `color-mix(in oklab, ${color} 13%, transparent)` }}
-            title="Rename speaker"
-          >
-            <span className="size-1.5 rounded-full" style={{ background: color }} />
-            {names[s] ?? s}
-            <Pencil size={11} className="opacity-0 transition-opacity group-hover:opacity-70" />
-          </button>
-        );
-      })}
-    </div>
-  );
-}

@@ -54,7 +54,7 @@ export type Excerpt = {
 
 export type Matrix = {
   codes: Omit<Code, "count">[];
-  rows: { key: string; source_id: string; source_title: string; kind: string; speaker: string; participant: string }[];
+  rows: { key: string; source_id: string; source_title: string; kind: string; speaker: string; participant: string; role?: Role | null; voice?: Voice | null }[];
   cells: Record<string, Record<string, number>>;
 };
 
@@ -72,6 +72,23 @@ export type Turn = {
   events: string[];
 };
 
+export type Role = "narrator" | "interviewer" | "participant";
+export type Voice = "female" | "male" | "uncertain";
+
+export type SpeakerInfo = {
+  voice?: Voice;
+  voice_confidence?: number;
+  pitch_hz?: number | null;
+  voice_note?: string;
+  voice_samples?: number;
+  voice_edited?: boolean;
+  role?: Role;
+  role_confidence?: number;
+  role_reason?: string;
+  role_edited?: boolean;
+  suggested_name?: string | null;
+};
+
 export type Transcript = {
   source: Source;
   names: Record<string, string>;
@@ -79,6 +96,7 @@ export type Transcript = {
   languages: string[];
   speakers: string[];
   turns: Turn[];
+  speaker_info: Record<string, SpeakerInfo>;
 };
 
 export type Citation = {
@@ -225,6 +243,9 @@ export const api = {
   retrySource: (id: string) => req(`/api/sources/${id}/retry`, { method: "POST" }),
   source: (id: string) => req<Source>(`/api/sources/${id}`),
   transcript: (id: string) => req<Transcript>(`/api/sources/${id}/transcript`),
+  analyzeSpeakers: (id: string) => req(`/api/sources/${id}/analyze-speakers`, { method: "POST" }),
+  updateSpeakerInfo: (id: string, changes: Record<string, { role?: Role; voice?: Voice }>) =>
+    req(`/api/sources/${id}/speaker-info`, json("PATCH", changes)),
   renameSpeakers: (id: string, names: Record<string, string>) =>
     req(`/api/sources/${id}/speakers`, json("PATCH", names)),
   mediaUrl: (id: string) => `${API_BASE}/api/sources/${id}/media`,

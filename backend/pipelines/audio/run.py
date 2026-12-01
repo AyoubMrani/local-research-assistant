@@ -8,7 +8,7 @@ from pathlib import Path
 
 from core.gpu import vram_used_mb
 
-from . import asr, diarize, emotion, ingest, merge
+from . import asr, diarize, emotion, ingest, merge, speakers
 
 # (stage label, weight in overall progress)
 STAGES = [
@@ -17,7 +17,8 @@ STAGES = [
     ("Detecting speakers", 0.25),
     ("Analysing emotions", 0.15),
     ("Analysing delivery", 0.02),
-    ("Detecting audio events", 0.08),
+    ("Detecting audio events", 0.06),
+    ("Recognizing voices", 0.02),
 ]
 
 
@@ -58,6 +59,8 @@ def process(src: Path, workdir: Path, language: str | None = None,
     step("Analysing emotions", emotion.add_emotions, audio, turns)
     step("Analysing delivery", emotion.add_delivery, audio, turns)
     step("Detecting audio events", emotion.add_events, audio, turns)
+    turn_dicts = [asdict(t) for t in turns]
+    voices = step("Recognizing voices", speakers.classify_voices, audio, turn_dicts)
 
     return {
         "source": str(src),
@@ -67,7 +70,8 @@ def process(src: Path, workdir: Path, language: str | None = None,
         "duration": round(duration, 1),
         "speakers": sorted({t.speaker for t in turns}, key=lambda s: int(s.split()[-1])),
         "timings": timings,
-        "turns": [asdict(t) for t in turns],
+        "turns": turn_dicts,
+        "speaker_info": voices,     # roles are added afterwards (they need the language model)
     }
 
 

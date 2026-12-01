@@ -322,7 +322,38 @@ def get_transcript(sid: str):
         raise HTTPException(404, "Transcript not ready")
     return {"source": src, "names": json.loads(src.speakers_json or "{}"),
             "duration": tr["duration"], "languages": tr.get("languages", [tr.get("language")]),
-            "speakers": tr["speakers"], "turns": tr["turns"]}
+            "speakers": tr["speakers"], "turns": tr["turns"], "speaker_info": tr.get("speaker_info") or {}}
+
+
+@app.post("/api/sources/{sid}/analyze-speakers")
+def analyze_speakers(sid: str):
+    """Recognize voices and narrator / interviewer / participant roles (e.g. for older transcripts)."""
+    src = _get_source(sid)
+    if src.kind != "interview" or src.status != "ready":
+        raise HTTPException(400, "Only transcribed interviews can be analyzed")
+    jobs.enqueue(sid, "speakers")
+    return {"ok": True}
+
+
+@app.patch("/api/sources/{sid}/speaker-info")
+def update_speaker_info(sid: str, body: dict[str, dict]):
+    """User corrections: {"Speaker 1": {"role": "narrator", "voice": "female"}}."""
+    src = _get_source(sid)
+    tr = storage.read_transcript(src.project_id, sid)
+    if not tr:
+        raise HTTPException(404, "Transcript not ready")
+    info = tr.setdefault("speaker_info", {})
+    for label, change in body.items():
+        if label not in tr["speakers"]:
+            continue
+        cur = info.setdefault(label, {})
+        if change.get("role") in ("narrator", "interviewer", "participant"):
+            cur.update(role=change["role"], role_edited=True, role_confidence=1.0, role_reason="Set by you")
+        if change.get("voice") in ("female", "male", "uncertain"):
+            cur.update(voice=change["voice"], voice_edited=True, voice_confidence=1.0)
+    storage.transcript_path(src.project_id, sid).write_text(json.dumps(tr, ensure_ascii=False, indent=1), encoding="utf-8")
+    jobs.enqueue(sid, "reindex")     # the assistant sees roles in the transcript text
+    return {"ok": True, "speaker_info": info}
 
 
 @app.patch("/api/sources/{sid}/speakers")

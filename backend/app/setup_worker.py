@@ -36,6 +36,8 @@ HF_MODELS = {
     "sensevoice": ("FunAudioLLM/SenseVoiceSmall", None),
     "embed": ("Qwen/Qwen3-Embedding-0.6B", None),
     "rerank": ("BAAI/bge-reranker-v2-m3", None),
+    "gender": ("alefiury/wav2vec2-large-xlsr-53-gender-recognition-librispeech",
+               ["*.json", "*.safetensors", "README.md"]),
 }
 
 

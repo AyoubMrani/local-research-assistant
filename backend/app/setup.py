@@ -25,6 +25,7 @@ COMPONENTS = [
     ("sensevoice", "Audio events", "SenseVoice — laughter, applause, crying…", 0.9),
     ("embed", "Search embeddings", "Qwen3-Embedding 0.6B — finds relevant passages", 1.2),
     ("rerank", "Re-ranker", "bge-reranker-v2-m3 — ranks passages, checks citations", 2.2),
+    ("gender", "Voice recognition", "wav2vec2-xlsr-53 — female/male-sounding voice per speaker", 1.3),
     ("docling", "Document reader", "Docling layout, table & OCR models — reads PDFs", 0.8),
     ("llama", "Model runtime", "llama.cpp — runs the language model on your GPU", 0.8),
     ("ffmpeg", "Media converter", "ffmpeg — reads audio and video files", 0.1),

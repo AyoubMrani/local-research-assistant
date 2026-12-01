@@ -76,6 +76,7 @@ Downloaded on first launch (each under its own license):
 - Whisper large-v3-turbo (CTranslate2 conversion) — MIT
 - emotion2vec+ large, SenseVoice Small — FunASR model license
 - Qwen3-Embedding-0.6B — Apache-2.0; bge-reranker-v2-m3 — Apache-2.0
+- wav2vec2-large-xlsr-53 gender recognition (alefiury) — Apache-2.0
 - Docling models — Apache-2.0 / MIT (IBM)
 - llama.cpp — MIT; FFmpeg (BtbN LGPL build, or gyan.dev build as fallback) — LGPL / GPL
 - Python packages installed by uv: see each package's license.

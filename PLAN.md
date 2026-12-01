@@ -66,6 +66,10 @@ Fallback plan: if the abliterated model hallucinates more, compare against offic
       llama.cpp, ffmpeg, Docling models (resumable downloads, mirror fallback) or imports them from a folder
       (hard links, optional project import, Browse… picker); engine crash/timeout shown with Retry
 - [x] Scrolling fixed (setup screen) + thin themed scrollbars everywhere
+- [x] Speaker analysis: voice (female/male-sounding; wav2vec2-xlsr-53 per speaker over up to 12 turns + pitch
+      cross-check -> "uncertain" when unsure) and role (narrator / interviewer / participant: stats + LLM),
+      names stated in the recording (pattern rules, LLM names verified); filter Everyone/Participants/Narrator;
+      editable; roles visible to the assistant, in exports and in the coding table
 
 Run in dev (browser): `powershell -ExecutionPolicy Bypass -File dev.ps1` → http://localhost:5173
 Run desktop (dev):    `cd app; npm run desktop`

@@ -8,6 +8,7 @@ import { runExport } from "../../lib/exporting";
 import { fmtTime } from "../../lib/format";
 import { useNav } from "../../lib/store";
 import { Button, Empty, Glass, Modal, spring } from "../../components/ui";
+import { ROLE_META, VOICE_SYMBOL } from "../viewer/SpeakersPanel";
 
 const PALETTE = ["#8b5cf6", "#0a84ff", "#ff375f", "#30d158", "#ff9f0a", "#40c8e0", "#bf5af2", "#ffd60a", "#ac8e68", "#64d2ff"];
 
@@ -108,7 +109,15 @@ export function CodingView({ projectId }: { projectId: string }) {
                   {matrix.rows.map((r) => (
                     <tr key={r.key}>
                       <td className="sticky left-0 rounded-[10px] bg-[var(--hover)] px-3 py-1.5">
-                        <div className="truncate font-medium">{r.participant}</div>
+                        <div className="flex items-center gap-1.5 truncate font-medium">
+                          <span className="truncate">{r.participant}</span>
+                          {r.voice && r.voice !== "uncertain" && <span className="text-[0.86em] text-faint">{VOICE_SYMBOL[r.voice]}</span>}
+                          {r.role && r.role !== "participant" && (
+                            <span className="shrink-0 rounded-full bg-[var(--hover)] px-1.5 text-[0.62rem] font-semibold uppercase tracking-wide text-faint">
+                              {ROLE_META[r.role].label}
+                            </span>
+                          )}
+                        </div>
                         {r.kind === "interview" && <div className="truncate text-[0.72rem] text-faint">{r.source_title}</div>}
                       </td>
                       {matrix.codes.map((c) => {

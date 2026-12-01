@@ -116,6 +116,20 @@ def export_transcript_docx(src: Source) -> Path:
     langs = ", ".join(tr.get("languages") or [])
     doc = _base_doc(src.title, _meta_line(f"Interview · {_ts(tr['duration'])}", f"Languages: {langs}" if langs else "",
                                           f"{len(tr['speakers'])} speakers"))
+    info = tr.get("speaker_info") or {}
+    if tr.get("speakers"):
+        doc.add_heading("Speakers", level=1)
+        table = doc.add_table(rows=1, cols=4)
+        table.style = "Light Grid Accent 1"
+        for i, h in enumerate(["Speaker", "Name", "Role", "Voice"]):
+            table.rows[0].cells[i].text = h
+        for label in tr["speakers"]:
+            si = info.get(label, {})
+            c = table.add_row().cells
+            c[0].text = label
+            c[1].text = names.get(label, "")
+            c[2].text = (si.get("role") or "").capitalize()
+            c[3].text = {"female": "Female-sounding", "male": "Male-sounding"}.get(si.get("voice"), "Uncertain" if si else "")
     if src.summary:
         doc.add_heading("Summary", level=1)
         add_markdown(doc, src.summary)
@@ -132,6 +146,11 @@ def export_transcript_docx(src: Source) -> Path:
         sp = p.add_run(names.get(t["speaker"], t["speaker"]))
         sp.bold = True
         sp.font.color.rgb = ACCENT
+        role = (info.get(t["speaker"]) or {}).get("role")
+        if role in ("narrator", "interviewer"):
+            rr = p.add_run(f" [{role}]")
+            rr.font.size = Pt(8.5)
+            rr.font.color.rgb = MUTED
         tags = ([t["emotion"]] if t.get("emotion") else []) + t.get("delivery", [])
         if tags:
             tg = p.add_run(f" ({', '.join(tags)})")

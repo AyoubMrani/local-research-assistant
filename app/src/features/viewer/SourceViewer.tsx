@@ -81,7 +81,18 @@ export function SourceViewer({ at, onClose, compact, projectId }: { at: OpenSour
       <div className="min-h-0 flex-1">
         {src && view === "summary" && (
           <div className="flex h-full">
-            {/* documents: a page number in the summary opens that page here, on the left of the summary */}
+            <div className="min-w-0 flex-1">
+              <SummaryView
+                src={src}
+                activePage={isInterview ? undefined : sidePage ?? undefined}
+                onTime={(t) => {
+                  setView("main");
+                  setTarget({ t, key: Date.now() });
+                }}
+                onPage={(p) => setSidePage(p)}
+              />
+            </div>
+            {/* documents: a page number in the summary opens that page here, on the right of the summary */}
             <AnimatePresence initial={false}>
               {!isInterview && sidePage != null && (
                 <motion.div
@@ -89,7 +100,7 @@ export function SourceViewer({ at, onClose, compact, projectId }: { at: OpenSour
                   animate={{ width: "50%", opacity: 1 }}
                   exit={{ width: 0, opacity: 0 }}
                   transition={{ type: "spring", stiffness: 380, damping: 36 }}
-                  className="flex min-w-0 shrink-0 flex-col overflow-hidden border-r border-hairline"
+                  className="flex min-w-0 shrink-0 flex-col overflow-hidden border-l border-hairline"
                 >
                   <div className="flex items-center gap-2 border-b border-hairline px-3 py-2">
                     <FileText size={14} className="text-[#0a84ff]" />
@@ -112,17 +123,6 @@ export function SourceViewer({ at, onClose, compact, projectId }: { at: OpenSour
                 </motion.div>
               )}
             </AnimatePresence>
-            <div className="min-w-0 flex-1">
-              <SummaryView
-                src={src}
-                activePage={isInterview ? undefined : sidePage ?? undefined}
-                onTime={(t) => {
-                  setView("main");
-                  setTarget({ t, key: Date.now() });
-                }}
-                onPage={(p) => setSidePage(p)}
-              />
-            </div>
           </div>
         )}
         {src && view === "main" && isInterview && (

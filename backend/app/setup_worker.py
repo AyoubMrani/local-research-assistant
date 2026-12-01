@@ -17,6 +17,9 @@ from pathlib import Path
 
 os.environ["HF_HUB_OFFLINE"] = "0"          # this process is allowed online (downloads only)
 os.environ["TRANSFORMERS_OFFLINE"] = "0"
+# Plain HTTP downloads: with Hugging Face's Xet transfer the files only appear at the very end, so the
+# progress bar would sit at 0% for minutes. Same speed, live progress.
+os.environ["HF_HUB_DISABLE_XET"] = "1"
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from core.config import BIN, DOCLING_MODELS, MODELS  # noqa: E402
@@ -49,6 +52,11 @@ def dir_size(p: Path) -> int:
     return sum(f.stat().st_size for f in p.rglob("*") if f.is_file()) if p.exists() else 0
 
 
+def fmt_eta(sec: float) -> str:
+    sec = int(sec)
+    return f"{sec // 60} min {sec % 60:02d} s" if sec >= 60 else f"{sec} s"
+
+
 def mark_done(p: Path) -> None:
     p.mkdir(parents=True, exist_ok=True)
     (p / ".complete").write_text(time.strftime("%Y-%m-%d %H:%M"), encoding="utf-8")
@@ -73,9 +81,14 @@ def hf_model(name: str) -> None:
 
     t = threading.Thread(target=run, daemon=True)
     t.start()
+    start, t0 = dir_size(dest), time.time()
     while t.is_alive():
         got = dir_size(dest)
-        emit(progress=min(got / total, 0.99), detail=f"{got / 1e9:.2f} / {total / 1e9:.2f} GB")
+        el = time.time() - t0
+        speed = (got - start) / el if el > 2 else 0
+        eta = (total - got) / speed if speed > 0 else 0
+        emit(progress=min(got / total, 0.99),
+             detail=f"{got / 1e9:.2f} / {total / 1e9:.2f} GB" + (f" · {speed / 1e6:.1f} MB/s · {fmt_eta(eta)} left" if speed > 0 else ""))
         t.join(1.0)
     if "error" in result:
         raise result["error"]

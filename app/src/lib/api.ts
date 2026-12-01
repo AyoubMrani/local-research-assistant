@@ -259,6 +259,8 @@ export const api = {
   videoUrl: (id: string) => `${API_BASE}/api/sources/${id}/video`,
   peaks: (id: string) => req<{ peaks: number[]; duration: number }>(`/api/sources/${id}/peaks`),
   restartModel: () => req<Status>("/api/llm/restart", { method: "POST" }),
+  unloadModel: () => req<Status>("/api/llm/unload", { method: "POST" }),
+  loadModel: () => req<Status>("/api/llm/load", { method: "POST" }),
   fileUrl: (id: string, page?: number) => `${API_BASE}/api/sources/${id}/file${page && page > 0 ? `#page=${page}` : ""}`,
 
   conversations: (pid: string) => req<Conversation[]>(`/api/projects/${pid}/conversations`),

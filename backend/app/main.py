@@ -84,6 +84,29 @@ def status() -> dict:
             "gpu_warning": server.GPU_NOTE.get("warning") if up else None}
 
 
+@app.post("/api/llm/unload")
+def unload_llm():
+    """Free the graphics card (e.g. to play a game or edit video). The model reloads by itself when
+    it's needed again: a chat question, a summary, theme suggestions or speaker analysis."""
+    from core.gpu import free_vram
+    from llm import server
+    from rag import models
+    with jobs.gpu_lock:
+        server.stop()
+        models.reranker.cache_clear()   # the reranker also sits on the GPU (~1 GB)
+        free_vram()
+        STATE["llm"] = "stopped"
+    events.publish("status", status())
+    return status()
+
+
+@app.post("/api/llm/load")
+def load_llm():
+    with jobs.gpu_lock:
+        _ensure_llm()
+    return status()
+
+
 @app.post("/api/llm/restart")
 def restart_llm():
     """Reload the model (e.g. after closing a game that was using the graphics card)."""

@@ -66,7 +66,7 @@ Windows 11 Mica window, collapsible panels, per-project colors.
 
 ## Install
 
-1. Download `Research-Assistant_0.1.0_x64-setup.exe` from the [latest release](../../releases/latest) and run it.
+1. Download the `Research-Assistant_…_x64-setup.exe` installer from the [latest release](../../releases/latest) and run it.
    Windows may show *"Windows protected your PC"* because the installer isn't code-signed yet:
    click **More info → Run anyway**.
 2. On first launch the app installs its own Python runtime (a few minutes, once).

@@ -15,6 +15,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -34,8 +35,14 @@ struct EngineState {
 
 #[derive(Default)]
 struct Shared {
-    state: Mutex<EngineState>,
+    state: Arc<Mutex<EngineState>>,
     child: Mutex<Option<Child>>,
+}
+
+impl Shared {
+    fn state_handle(&self) -> Arc<Mutex<EngineState>> {
+        self.state.clone()
+    }
 }
 
 type SharedState = Arc<Shared>;
@@ -109,6 +116,33 @@ fn tail(path: &Path, lines: usize) -> String {
     all[all.len().saturating_sub(lines)..].join("\n")
 }
 
+/// uv's download cache folder (shared with other uv installs on this PC).
+fn uv_cache_dir(uv: &Path) -> Option<PathBuf> {
+    let mut cmd = Command::new(uv);
+    cmd.args(["cache", "dir"]).stdout(Stdio::piped()).stderr(Stdio::null());
+    no_window(&mut cmd);
+    let out = cmd.output().ok()?;
+    let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    (!p.is_empty()).then(|| PathBuf::from(p))
+}
+
+fn dir_size(p: &Path) -> u64 {
+    let mut total = 0;
+    let mut stack = vec![p.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        if let Ok(entries) = fs::read_dir(&d) {
+            for e in entries.flatten() {
+                match e.file_type() {
+                    Ok(t) if t.is_dir() => stack.push(e.path()),
+                    Ok(_) => total += e.metadata().map(|m| m.len()).unwrap_or(0),
+                    Err(_) => {}
+                }
+            }
+        }
+    }
+    total
+}
+
 /// Install (or update) the private Python runtime with the bundled uv.exe.
 fn install_runtime(shared: &Shared, p: &Packaged) -> Result<PathBuf, String> {
     let runtime = p.home.join("runtime");
@@ -132,10 +166,39 @@ fn install_runtime(shared: &Shared, p: &Packaged) -> Result<PathBuf, String> {
         // downloaded on this PC (e.g. PyTorch, ~3 GB) are hard-linked instead of downloaded again.
         .env("UV_PROJECT_ENVIRONMENT", &venv)
         .env("UV_PYTHON_PREFERENCE", "only-managed")
-        .env("UV_NO_PROGRESS", "1")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     no_window(&mut cmd);
+
+    // Live progress: uv prints little when it isn't attached to a terminal, so a watcher thread measures
+    // how much has been downloaded into uv's cache and how long it has been running.
+    let cache = uv_cache_dir(&p.engine.join("uv.exe"));
+    let baseline = cache.as_deref().map(dir_size).unwrap_or(0);
+    let last_line = Arc::new(Mutex::new(String::from("Resolving packages")));
+    let done = Arc::new(AtomicBool::new(false));
+    let started = Instant::now();
+    let watcher = {
+        let (last_line, done) = (last_line.clone(), done.clone());
+        let shared_state = shared.state_handle();
+        std::thread::spawn(move || {
+            while !done.load(Ordering::Relaxed) {
+                let got = cache.as_deref().map(dir_size).unwrap_or(0).saturating_sub(baseline);
+                let secs = started.elapsed().as_secs();
+                let line = last_line.lock().map(|l| l.clone()).unwrap_or_default();
+                let detail = format!(
+                    "{line} · {:.2} GB downloaded · {}:{:02} elapsed",
+                    got as f64 / 1e9, secs / 60, secs % 60
+                );
+                if let Ok(mut s) = shared_state.lock() {
+                    if s.phase == "installing-runtime" {
+                        s.detail = detail;
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(3000));
+            }
+        })
+    };
+
     let mut child = cmd.spawn().map_err(|e| format!("Could not start uv: {e}"))?;
     let stderr = child.stderr.take().unwrap();
     for line in BufReader::new(stderr).lines().map_while(Result::ok) {
@@ -144,10 +207,14 @@ fn install_runtime(shared: &Shared, p: &Packaged) -> Result<PathBuf, String> {
         }
         let l = line.trim();
         if !l.is_empty() {
-            set(shared, "installing-runtime", l.to_string());
+            if let Ok(mut ll) = last_line.lock() {
+                *ll = l.chars().take(90).collect();
+            }
         }
     }
     let ok = child.wait().map(|s| s.success()).unwrap_or(false);
+    done.store(true, Ordering::Relaxed);
+    let _ = watcher.join();
     if !ok || !python.exists() {
         return Err(format!("Installing the runtime failed.\n{}", tail(&log_path, 6)));
     }

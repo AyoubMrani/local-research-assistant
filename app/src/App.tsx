@@ -10,6 +10,7 @@ import { NewProjectModal } from "./features/home/NewProjectModal";
 import { ProjectView } from "./features/project/ProjectView";
 import { SettingsModal } from "./features/settings/Settings";
 import { SetupScreen } from "./features/setup/SetupScreen";
+import { ProgressBar } from "./components/ui";
 import { Toaster } from "./components/Toaster";
 import { api } from "./lib/api";
 import { isDesktop } from "./lib/env";
@@ -152,8 +153,12 @@ function Splash() {
         ) : (
           <>
             <p className="shimmer mt-1 font-medium">{PHASES[es?.phase ?? ""] ?? PHASES.checking}</p>
-            {es?.phase === "installing-runtime" && es.detail && (
-              <p className="mt-2 truncate text-[0.78rem] tabular-nums text-faint">{es.detail}</p>
+            {es?.phase === "installing-runtime" && (
+              <div className="mx-auto mt-4 w-[440px] max-w-full">
+                <ProgressBar />
+                {es.detail && <p className="mt-2 truncate text-[0.78rem] tabular-nums text-faint">{es.detail}</p>}
+                <p className="mt-1 text-[0.74rem] text-faint">About 5 GB of AI libraries — usually 5–20 minutes, only on the first launch.</p>
+              </div>
             )}
           </>
         )}

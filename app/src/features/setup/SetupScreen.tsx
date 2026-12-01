@@ -75,7 +75,7 @@ export function SetupScreen() {
               <Sparkles size={26} />
             </div>
             <div>
-              <h1 className="text-[1.7rem] font-bold tracking-[-0.025em]">Welcome to PhD Assistant</h1>
+              <h1 className="text-[1.7rem] font-bold tracking-[-0.025em]">Welcome to Research Assistant</h1>
               <p className="mt-1 text-muted">
                 Everything runs on this computer. Before the first use, the app downloads its AI models once
                 (about <b className="text-fg">{s.missing_gb.toFixed(1)} GB</b>). After that it works fully offline — your
@@ -117,11 +117,11 @@ export function SetupScreen() {
           {importOpen && (
             <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} className="mt-5 overflow-hidden rounded-[18px] border border-hairline p-4">
               <p className="mb-2 text-[0.86rem] text-muted">
-                Choose the folder that contains a <code>models</code> folder (for example an earlier PhD Assistant folder), or the <code>models</code> folder itself.
+                Choose the folder that contains a <code>models</code> folder (for example an earlier Research Assistant folder), or the <code>models</code> folder itself.
                 Files are linked, not copied, so it takes no extra space.
               </p>
               <div className="flex gap-2">
-                <input value={path} onChange={(e) => setPath(e.target.value)} placeholder="C:\Users\…\PHD_Assistant" className="input min-w-0 flex-1" />
+                <input value={path} onChange={(e) => setPath(e.target.value)} placeholder="C:\Users\…\Research-Assistant" className="input min-w-0 flex-1" />
                 {isDesktop && (
                   <Button variant="glass" icon={<FolderOpen size={15} />} onClick={browse}>
                     Browse…

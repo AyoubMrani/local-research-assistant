@@ -11,7 +11,7 @@ export async function runExport(fn: () => Promise<Exported>) {
     push({
       icon: "file",
       title: "Exported",
-      text: `${out.name} — saved in Downloads › PhD Assistant`,
+      text: `${out.name} — saved in Downloads › Research Assistant`,
       action: { label: "Show in folder", run: () => void api.reveal(out.path) },
     });
   } catch (e) {

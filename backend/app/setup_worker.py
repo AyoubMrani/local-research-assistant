@@ -27,7 +27,7 @@ FFMPEG_URLS = [
     "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-lgpl.zip",
     "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip",
 ]
-UA = {"User-Agent": "PhD-Assistant-setup/1.0"}
+UA = {"User-Agent": "Research-Assistant-setup/1.0"}
 
 HF_MODELS = {
     "llm": ("mradermacher/Huihui-Qwen3.5-9B-abliterated-i1-GGUF", ["*i1-Q4_K_M.gguf"]),

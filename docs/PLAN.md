@@ -1,4 +1,4 @@
-# PHD Assistant — Build Plan
+# Research Assistant — Build Plan
 
 Local, private research assistant: projects → interviews (audio/video → speakers + emotions + text) + articles → RAG chat with citations and long-term memory. Glass / futuristic Apple-style UI.
 

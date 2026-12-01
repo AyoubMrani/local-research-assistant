@@ -65,7 +65,7 @@ if (!fs.existsSync(pyannote)) throw new Error("models/pyannote missing — run s
 for (const f of walk(pyannote, (r) => !r.endsWith(".gif") && !r.includes(".cache"))) put(path.join(pyannote, f), path.join("bundled_models", "pyannote", f));
 
 // 4. attribution for bundled / downloaded third-party components
-const notices = `PhD Assistant — third-party components
+const notices = `Research Assistant — third-party components
 
 Bundled with the app:
 - pyannote/speaker-diarization-community-1 — CC-BY-4.0 — pyannote.audio (Hervé Bredin et al.), https://huggingface.co/pyannote/speaker-diarization-community-1

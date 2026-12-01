@@ -3,7 +3,7 @@
 //! Development (debug build, or PHD_ASSISTANT_ROOT set): the engine runs from the repository with
 //! `uv run --project backend …` (models, data in the repository).
 //!
-//! Installed app: everything lives in %LOCALAPPDATA%\PhD Assistant (PHD_HOME):
+//! Installed app: everything lives in %LOCALAPPDATA%\Research Assistant (PHD_HOME):
 //!   runtime\  private Python + packages, installed by the bundled uv.exe on first launch
 //!   models\, bin\, data\  downloaded / created by the in-app setup screen
 //! The engine source ships with the app as the "engine" resource folder.
@@ -73,7 +73,7 @@ fn app_home() -> PathBuf {
         return PathBuf::from(p); // lets you test a clean install in another folder
     }
     let base = std::env::var("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from("."));
-    base.join("PhD Assistant")
+    base.join("Research Assistant")
 }
 
 struct Packaged {

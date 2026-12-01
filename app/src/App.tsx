@@ -139,7 +139,7 @@ function Splash() {
         <Sparkles size={36} />
       </motion.div>
       <div className="max-w-[640px] text-center">
-        <h1 className="text-[1.6rem] font-bold tracking-[-0.025em]">PhD Assistant</h1>
+        <h1 className="text-[1.6rem] font-bold tracking-[-0.025em]">Research Assistant</h1>
         {failed ? (
           <div className="glass mt-4 rounded-[18px] p-4 text-left">
             <p className="font-semibold text-[#ff453a]">The local engine could not start.</p>

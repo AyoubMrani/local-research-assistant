@@ -1,4 +1,4 @@
-# Start the PhD Assistant in development mode: backend API + interface.
+# Start Research Assistant in development mode: backend API + interface.
 # Usage:  powershell -ExecutionPolicy Bypass -File dev.ps1   then open http://localhost:5173
 $root = $PSScriptRoot
 $env:PYTHONIOENCODING = "utf-8"

@@ -11,7 +11,7 @@ os.environ.setdefault("DO_NOT_TRACK", "1")
 
 ROOT = Path(__file__).resolve().parents[2]
 # Where models, binaries and user data live. The installed app sets PHD_HOME to
-# %LOCALAPPDATA%\PhD Assistant; in development everything stays in the repository.
+# %LOCALAPPDATA%\Research Assistant; in development everything stays in the repository.
 HOME = Path(os.environ["PHD_HOME"]) if os.environ.get("PHD_HOME") else ROOT
 PACKAGED = bool(os.environ.get("PHD_HOME"))
 MODELS = HOME / "models"

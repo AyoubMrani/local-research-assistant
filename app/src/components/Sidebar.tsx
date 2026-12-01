@@ -50,7 +50,7 @@ export function Sidebar({ onNewProject }: { onNewProject: () => void }) {
         </div>
         {!collapsed && (
           <div className="min-w-0 flex-1 leading-tight">
-            <div className="truncate font-semibold tracking-tight">PhD Assistant</div>
+            <div className="truncate font-semibold tracking-tight">Research Assistant</div>
             <div className="text-[0.72rem] text-faint">Local · Private</div>
           </div>
         )}

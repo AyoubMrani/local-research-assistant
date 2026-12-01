@@ -1,4 +1,4 @@
-"""PHD Assistant API.  Run:  uv run --project backend uvicorn app.main:app --app-dir backend --port 47821"""
+"""Research Assistant API.  Run:  uv run --project backend uvicorn app.main:app --app-dir backend --port 47821"""
 import core.config  # noqa: F401  (must be first: forces offline mode for HF libraries)
 import asyncio
 import json
@@ -62,7 +62,7 @@ async def lifespan(app: FastAPI):
     server.stop()
 
 
-app = FastAPI(title="PHD Assistant", lifespan=lifespan)
+app = FastAPI(title="Research Assistant", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 app.include_router(setup.router)
 app.include_router(coding.router)

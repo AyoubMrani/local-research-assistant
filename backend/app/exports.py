@@ -1,4 +1,4 @@
-"""Exports to Word (.docx), subtitles (.srt) and CSV. Files go to Downloads/PhD Assistant/."""
+"""Exports to Word (.docx), subtitles (.srt) and CSV. Files go to Downloads/Research Assistant/."""
 import csv
 import json
 import re
@@ -19,7 +19,7 @@ from .coding import _codes, _excerpts, _sources, matrix_data, speaker_name
 from .db import Conversation, Message, Project, Source, session
 
 router = APIRouter()
-EXPORT_DIR = Path.home() / "Downloads" / "PhD Assistant"
+EXPORT_DIR = Path.home() / "Downloads" / "Research Assistant"
 ACCENT = RGBColor(0x6D, 0x28, 0xD9)
 MUTED = RGBColor(0x6B, 0x72, 0x80)
 
@@ -104,7 +104,7 @@ def _base_doc(title: str, subtitle: str) -> Document:
 
 
 def _meta_line(*parts: str) -> str:
-    return " · ".join(p for p in parts if p) + f" · Exported {time.strftime('%Y-%m-%d %H:%M')} from PhD Assistant (local)"
+    return " · ".join(p for p in parts if p) + f" · Exported {time.strftime('%Y-%m-%d %H:%M')} from Research Assistant (local)"
 
 
 # ------------------------------------------------------------------ transcript

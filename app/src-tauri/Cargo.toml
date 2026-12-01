@@ -1,8 +1,8 @@
 [package]
-name = "phd-assistant"
+name = "research-assistant"
 version = "0.1.0"
-description = "PhD Assistant — local research assistant"
-authors = ["PhD Assistant"]
+description = "Research Assistant — a private, local AI assistant for interviews and documents"
+authors = ["Research Assistant"]
 license = ""
 repository = ""
 edition = "2024"

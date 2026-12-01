@@ -16,11 +16,12 @@ import {
   Users,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { api, type Source } from "../../lib/api";
 import { runExport } from "../../lib/exporting";
 import { fmtDuration, langName } from "../../lib/format";
 import { useNav } from "../../lib/store";
-import { Button, Chip, Empty, Glass, ProgressRing, Toggle, spring } from "../../components/ui";
+import { Button, Chip, Empty, Glass, ProgressBar, Toggle, fractionFrom, spring } from "../../components/ui";
 
 const ACCEPT = ".mp3,.wav,.m4a,.aac,.flac,.ogg,.oga,.opus,.mp4,.mkv,.mov,.avi,.webm,.m4v,.pdf,.docx,.md,.txt,.html,.pptx";
 
@@ -223,6 +224,17 @@ function SourceRow({ s }: { s: Source }) {
           )}
           {s.summary_status === "error" && <span className="text-[#ff9f0a]">Summary failed</span>}
         </div>
+        {/* one progress bar per operation: transcription/reading, summary, speaker analysis */}
+        {working && <ProgressBar value={s.status === "queued" ? null : s.progress} label={s.status === "queued" ? "queued" : undefined} className="mt-1.5 max-w-[460px]" />}
+        {summarizing && s.summary_status === "running" && (
+          <ProgressBar value={fractionFrom(s.stage)} className="mt-1.5 max-w-[460px]" />
+        )}
+        {ready && !summarizing && !!s.stage && (
+          <div className="mt-1.5 max-w-[460px]">
+            <ProgressBar value={s.progress < 1 ? s.progress : null} />
+            <span className="text-[0.74rem] text-accent">{s.stage}…</span>
+          </div>
+        )}
       </div>
 
       {/* actions */}
@@ -250,12 +262,6 @@ function SourceRow({ s }: { s: Source }) {
         )}
       </div>
 
-      {working && (
-        <div className="flex items-center gap-2">
-          <span className="text-[0.8rem] tabular-nums text-faint">{Math.round(s.progress * 100)}%</span>
-          <ProgressRing value={s.progress} />
-        </div>
-      )}
       <button
         onClick={(e) => {
           e.stopPropagation();
@@ -270,53 +276,79 @@ function SourceRow({ s }: { s: Source }) {
   );
 }
 
-export function ExportMenu({ s, align = "right" }: { s: Source; align?: "left" | "right" }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
+export function ExportMenu({ s }: { s: Source }) {
+  const [rect, setRect] = useState<DOMRect | null>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!open) return;
-    const h = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
-    window.addEventListener("mousedown", h);
-    return () => window.removeEventListener("mousedown", h);
-  }, [open]);
+    if (!rect) return;
+    const close = (e: MouseEvent) => {
+      if (!menu.current?.contains(e.target as Node) && !btn.current?.contains(e.target as Node)) setRect(null);
+    };
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setRect(null);
+    window.addEventListener("mousedown", close);
+    window.addEventListener("keydown", esc);
+    window.addEventListener("resize", () => setRect(null), { once: true });
+    return () => {
+      window.removeEventListener("mousedown", close);
+      window.removeEventListener("keydown", esc);
+    };
+  }, [rect]);
 
-  const items: { label: string; run: () => void; show: boolean }[] = [
-    { label: "Transcript → Word (.docx)", run: () => runExport(() => api.exportSource(s.id, "docx")), show: s.kind === "interview" },
-    { label: "Subtitles → SRT", run: () => runExport(() => api.exportSource(s.id, "srt")), show: s.kind === "interview" },
-    { label: "Summary → Word (.docx)", run: () => runExport(() => api.exportSource(s.id, "summary")), show: !!s.summary },
+  const items: { label: string; hint: string; run: () => void; show: boolean }[] = [
+    { label: "Transcript", hint: "Word (.docx)", run: () => runExport(() => api.exportSource(s.id, "docx")), show: s.kind === "interview" },
+    { label: "Subtitles", hint: "SRT", run: () => runExport(() => api.exportSource(s.id, "srt")), show: s.kind === "interview" },
+    { label: "Summary", hint: "Word (.docx)", run: () => runExport(() => api.exportSource(s.id, "summary")), show: !!s.summary },
   ];
   const visible = items.filter((i) => i.show);
   if (!visible.length) return null;
+  const W = 230;
 
   return (
-    <div ref={ref} className="relative">
-      <button onClick={() => setOpen(!open)} className="press rounded-lg p-2 text-muted hover:bg-[var(--hover)] hover:text-fg" title="Export">
+    <>
+      <button
+        ref={btn}
+        onClick={(e) => {
+          e.stopPropagation();
+          setRect(rect ? null : e.currentTarget.getBoundingClientRect());
+        }}
+        className={clsx("press rounded-lg p-2 text-muted hover:bg-[var(--hover)] hover:text-fg", rect && "bg-[var(--hover)] text-fg")}
+        title="Export"
+      >
         <FileDown size={16} />
       </button>
-      <AnimatePresence>
-        {open && (
-          <motion.div
-            initial={{ opacity: 0, y: -4, scale: 0.97 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -4, scale: 0.97 }}
-            transition={{ duration: 0.12 }}
-            className={clsx("glass glass-strong absolute top-full z-30 mt-1 w-60 rounded-[14px] p-1.5", align === "right" ? "right-0" : "left-0")}
-          >
-            {visible.map((i) => (
-              <button
-                key={i.label}
-                onClick={() => {
-                  setOpen(false);
-                  i.run();
-                }}
-                className="w-full rounded-[10px] px-3 py-2 text-left text-[0.86rem] hover:bg-[var(--hover)]"
-              >
-                {i.label}
-              </button>
-            ))}
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
+      {createPortal(
+        <AnimatePresence>
+          {rect && (
+            <motion.div
+              ref={menu}
+              initial={{ opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.14, ease: "easeOut" }}
+              style={{ position: "fixed", top: rect.bottom + 6, left: Math.max(8, Math.min(rect.right - W, window.innerWidth - W - 8)), width: W }}
+              className="glass glass-strong z-[70] rounded-[14px] p-1.5 shadow-[0_18px_50px_-18px_rgb(0_0_0/0.6)]"
+            >
+              <div className="px-2.5 pt-1 pb-1.5 text-[0.7rem] font-semibold uppercase tracking-wider text-faint">Export</div>
+              {visible.map((i) => (
+                <button
+                  key={i.label}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setRect(null);
+                    i.run();
+                  }}
+                  className="flex w-full items-center justify-between rounded-[10px] px-2.5 py-2 text-left text-[0.86rem] hover:bg-[var(--hover)]"
+                >
+                  {i.label}
+                  <span className="text-[0.76rem] text-faint">{i.hint}</span>
+                </button>
+              ))}
+            </motion.div>
+          )}
+        </AnimatePresence>,
+        document.body,
+      )}
+    </>
   );
 }

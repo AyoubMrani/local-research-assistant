@@ -80,7 +80,19 @@ def status() -> dict:
         STATE["llm"] = "stopped"
     from . import setup
     return {"llm": STATE["llm"], "warm": STATE["warm"], "busy": jobs.busy(),
-            "vram_mb": vram_used_mb(), "setup_ready": setup.ready()}
+            "vram_mb": vram_used_mb(), "setup_ready": setup.ready(),
+            "gpu_warning": server.GPU_NOTE.get("warning") if up else None}
+
+
+@app.post("/api/llm/restart")
+def restart_llm():
+    """Reload the model (e.g. after closing a game that was using the graphics card)."""
+    from llm import server
+    with jobs.gpu_lock:
+        server.stop()
+        STATE["llm"] = "stopped"
+        _ensure_llm()
+    return status()
 
 
 @app.get("/api/status")
@@ -379,6 +391,66 @@ def get_media(sid: str):
     return FileResponse(p, media_type="audio/wav")
 
 
+VIDEO_EXT = {".mp4", ".mkv", ".mov", ".avi", ".webm", ".m4v", ".wmv", ".flv", ".mpg", ".mpeg"}
+PLAYABLE_VIDEO = {".mp4", ".webm", ".m4v"}       # what the app window (Chromium) plays directly
+
+
+@app.get("/api/sources/{sid}/peaks")
+def get_peaks(sid: str, n: int = 4000):
+    """Waveform overview computed once from the audio, so the player can drive a <video> element."""
+    import numpy as np
+    from pipelines.audio.ingest import load_wav
+
+    src = _get_source(sid)
+    d = storage.source_dir(src.project_id, sid)
+    cache = d / f"peaks-{n}.json"
+    if cache.exists():
+        return json.loads(cache.read_text())
+    audio = load_wav(d / "audio.wav")
+    n = max(100, min(n, 20000))
+    frames = audio[: len(audio) // n * n].reshape(n, -1) if len(audio) >= n else audio.reshape(1, -1)
+    peaks = np.abs(frames).max(axis=1)
+    peaks = (peaks / (peaks.max() or 1)).round(3).tolist()
+    out = {"peaks": peaks, "duration": round(len(audio) / 16000, 3)}
+    cache.write_text(json.dumps(out))
+    return out
+
+
+@app.get("/api/sources/{sid}/video")
+def get_video(sid: str):
+    """The original video. Formats the window can't play (MKV, AVI, WMV, some MOV) are converted once to a
+    small H.264 MP4 (or VP9 WebM if this ffmpeg has no H.264 encoder) and cached."""
+    import subprocess
+
+    from core.config import ffmpeg_exe
+
+    src = _get_source(sid)
+    orig = storage.original_path(src.project_id, sid, src.filename)
+    ext = orig.suffix.lower()
+    if ext not in VIDEO_EXT:
+        raise HTTPException(404, "Not a video")
+    if ext in PLAYABLE_VIDEO:
+        return FileResponse(orig, media_type="video/webm" if ext == ".webm" else "video/mp4")
+    d = storage.source_dir(src.project_id, sid)
+    for name, media in (("video.mp4", "video/mp4"), ("video.webm", "video/webm")):
+        if (d / name).exists():
+            return FileResponse(d / name, media_type=media)
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    base = [ffmpeg_exe(), "-y", "-hide_banner", "-loglevel", "error", "-i", str(orig), "-vf", "scale=-2:'min(720,ih)'"]
+    attempts = [
+        (base + ["-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-c:a", "aac", "-b:a", "128k",
+                 "-movflags", "+faststart", str(d / "video.mp4")], d / "video.mp4", "video/mp4"),
+        (base + ["-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8", "-b:v", "1.5M",
+                 "-c:a", "libopus", str(d / "video.webm")], d / "video.webm", "video/webm"),
+    ]
+    for cmd, out, media in attempts:
+        r = subprocess.run(cmd, capture_output=True, creationflags=flags)
+        if r.returncode == 0 and out.exists():
+            return FileResponse(out, media_type=media)
+        out.unlink(missing_ok=True)
+    raise HTTPException(500, "Could not convert this video for playback")
+
+
 @app.get("/api/sources/{sid}/file")
 def get_file(sid: str):
     src = _get_source(sid)
@@ -491,7 +563,7 @@ def _make_title(question: str) -> str:
 
 @app.post("/api/conversations/{cid}/chat")
 def chat(cid: str, body: ChatIn):
-    from llm.client import chat_stream
+    from llm.client import chat_stream_with_reasoning
     from rag import memory
     from rag.answer import build_messages, retrieve
     from rag import tools
@@ -579,10 +651,15 @@ def chat(cid: str, body: ChatIn):
                 if remembered:
                     yield sse("memory_used", {"items": remembered})
                 answer = ""
-                for tok in chat_stream(build_messages(body.question, found, memory=remembered, history=hist),
-                                       think=body.think):
-                    answer += tok
-                    yield sse("token", {"t": tok})
+                if body.think:
+                    yield sse("status", {"text": "Thinking carefully…"})
+                for kind, tok in chat_stream_with_reasoning(
+                        build_messages(body.question, found, memory=remembered, history=hist), think=body.think):
+                    if kind == "reasoning":
+                        yield sse("reasoning", {"t": tok})
+                    else:
+                        answer += tok
+                        yield sse("token", {"t": tok})
                 yield sse("status", {"text": "Checking citations…"})
                 answer, checks = verify(answer, found)
             yield sse("checks", {**checks, "content": answer})

@@ -16,6 +16,30 @@ def is_up() -> bool:
         return False
 
 
+GPU_NOTE: dict = {"warning": None, "free_mb": None, "used_by_others_mb": None}
+NEEDED_MB = 6500   # model (~5.6 GB) + context + working memory
+
+
+def check_vram() -> None:
+    """Before loading the model: if other programs (games, video editors…) hold GPU memory, the model won't
+    fit and Windows silently moves part of it to normal RAM, which makes answers several times slower."""
+    try:
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        out = subprocess.run(["nvidia-smi", "--query-gpu=memory.free,memory.used,memory.total",
+                              "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=10,
+                             creationflags=flags).stdout.strip().splitlines()[0]
+        free, used, total = (int(x) for x in out.split(", "))
+    except Exception:  # noqa: BLE001 — no NVIDIA GPU / no driver tool: nothing to report
+        return
+    GPU_NOTE.update(free_mb=free, used_by_others_mb=used)
+    if free < NEEDED_MB:
+        GPU_NOTE["warning"] = (f"Other programs are using {used / 1024:.1f} GB of your {total / 1024:.0f} GB graphics "
+                               f"memory, so the language model doesn't fully fit and answers will be slower. "
+                               f"Close games or other GPU-heavy apps, then restart the model for full speed.")
+    else:
+        GPU_NOTE["warning"] = None
+
+
 def start(ctx: int = LLM_CONTEXT, timeout: float = 180) -> None:
     global _proc
     if is_up():
@@ -26,7 +50,9 @@ def start(ctx: int = LLM_CONTEXT, timeout: float = 180) -> None:
         "-ngl", "99", "-c", str(ctx),
         "-fa", "on", "--cache-type-k", "q8_0", "--cache-type-v", "q8_0",
         "--jinja", "--no-webui",
+        "-np", "1",          # one user, one request at a time: less memory, ~2x faster on a full GPU
     ]
+    check_vram()
     flags = subprocess.CREATE_NO_WINDOW if hasattr(subprocess, "CREATE_NO_WINDOW") else 0
     _proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
     t0 = time.time()

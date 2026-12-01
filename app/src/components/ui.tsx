@@ -275,3 +275,36 @@ export function Empty({ icon, title, text, action }: { icon: ReactNode; title: s
     </div>
   );
 }
+
+/* ------------------------------------------------------------------ Progress bar */
+/** value 0…1 shows a percentage; omit it for an animated "working…" bar of unknown length. */
+export function ProgressBar({ value, className, label }: { value?: number | null; className?: string; label?: string }) {
+  const known = value != null && !Number.isNaN(value);
+  return (
+    <div className={clsx("flex items-center gap-2", className)}>
+      <div className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--hairline)]">
+        {known ? (
+          <motion.div
+            className="absolute inset-y-0 left-0 rounded-full bg-accent"
+            initial={false}
+            animate={{ width: `${Math.max(2, Math.min(100, value! * 100))}%` }}
+            transition={{ duration: 0.4, ease: "easeOut" }}
+          />
+        ) : (
+          <div className="indeterminate absolute inset-y-0 w-1/3 rounded-full bg-accent" />
+        )}
+      </div>
+      {(label || known) && (
+        <span className="shrink-0 text-[0.72rem] tabular-nums text-faint">{label ?? `${Math.round(value! * 100)}%`}</span>
+      )}
+    </div>
+  );
+}
+
+/** "Summarizing 3/8" or "part 3 of 8" -> 0.375 */
+export function fractionFrom(text: string | undefined | null): number | undefined {
+  const m = text?.match(/(\d+)\s*(?:\/|of|sur)\s*(\d+)/i);
+  if (!m) return undefined;
+  const a = Number(m[1]), b = Number(m[2]);
+  return b > 0 ? Math.min(a / b, 1) : undefined;
+}

@@ -13,6 +13,19 @@ export const ACCENTS = {
 } as const;
 export type Accent = keyof typeof ACCENTS;
 
+/** Extra colors offered for projects (a project color can also be any custom hex). */
+export const PROJECT_PALETTE = [
+  "#8b5cf6", "#6366f1", "#0a84ff", "#40c8e0", "#14b8a6", "#30d158", "#84cc16", "#ffd60a",
+  "#ff9f0a", "#f97316", "#ff375f", "#ec4899", "#a855f7", "#ac8e68", "#64748b", "#8e8e93",
+];
+
+/** A project's color: a named accent ("violet") or any hex ("#14b8a6"). */
+export function projectColor(c: string | undefined | null): string {
+  if (!c) return ACCENTS.violet;
+  if (c in ACCENTS) return ACCENTS[c as Accent];
+  return /^#[0-9a-f]{3,8}$/i.test(c) ? c : ACCENTS.violet;
+}
+
 export type Settings = {
   theme: "light" | "dark" | "auto";
   accent: Accent;
@@ -129,15 +142,17 @@ export type Toast = {
   text?: string;
   icon?: "memory" | "info" | "file" | "error";
   action?: { label: string; run: () => void };
+  busy?: boolean;      // shows an animated progress bar and stays until dismissed by code
 };
 
-export const useToasts = create<{ toasts: Toast[]; push: (t: Omit<Toast, "id">) => void; dismiss: (id: number) => void }>()(
+export const useToasts = create<{ toasts: Toast[]; push: (t: Omit<Toast, "id">) => number; dismiss: (id: number) => void }>()(
   (set, get) => ({
     toasts: [],
     push: (t) => {
       const id = Date.now() + Math.random();
       set({ toasts: [...get().toasts, { ...t, id }].slice(-4) });
-      setTimeout(() => get().dismiss(id), 6000);
+      if (!t.busy) setTimeout(() => get().dismiss(id), 6000);
+      return id;
     },
     dismiss: (id) => set({ toasts: get().toasts.filter((x) => x.id !== id) }),
   }),

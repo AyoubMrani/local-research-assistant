@@ -151,7 +151,14 @@ export type MemoryItem = {
   updated_at: number;
 };
 
-export type Status = { llm: "stopped" | "starting" | "ready"; warm: boolean; busy: boolean; vram_mb: number; setup_ready: boolean };
+export type Status = {
+  llm: "stopped" | "starting" | "ready";
+  warm: boolean;
+  busy: boolean;
+  vram_mb: number;
+  setup_ready: boolean;
+  gpu_warning?: string | null;
+};
 
 export type SetupComponent = {
   id: string;
@@ -249,6 +256,9 @@ export const api = {
   renameSpeakers: (id: string, names: Record<string, string>) =>
     req(`/api/sources/${id}/speakers`, json("PATCH", names)),
   mediaUrl: (id: string) => `${API_BASE}/api/sources/${id}/media`,
+  videoUrl: (id: string) => `${API_BASE}/api/sources/${id}/video`,
+  peaks: (id: string) => req<{ peaks: number[]; duration: number }>(`/api/sources/${id}/peaks`),
+  restartModel: () => req<Status>("/api/llm/restart", { method: "POST" }),
   fileUrl: (id: string, page?: number) => `${API_BASE}/api/sources/${id}/file${page && page > 0 ? `#page=${page}` : ""}`,
 
   conversations: (pid: string) => req<Conversation[]>(`/api/projects/${pid}/conversations`),
@@ -277,6 +287,7 @@ export async function streamChat(
     query?: (q: string) => void;
     memoryUsed?: (items: string[]) => void;
     checks?: (c: Checks & { content: string }) => void;
+    reasoning?: (t: string) => void;
     done?: () => void;
   },
   signal?: AbortSignal,
@@ -309,6 +320,7 @@ export async function streamChat(
       else if (event === "query") on.query?.(d.query);
       else if (event === "memory_used") on.memoryUsed?.(d.items);
       else if (event === "checks") on.checks?.(d);
+      else if (event === "reasoning") on.reasoning?.(d.t);
       else if (event === "done") on.done?.();
     }
   }

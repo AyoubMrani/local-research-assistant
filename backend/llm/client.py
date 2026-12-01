@@ -26,6 +26,30 @@ def chat_stream(messages: list[dict], think: bool = False, temperature: float | 
             yield chunk.choices[0].delta.content
 
 
+def chat_stream_with_reasoning(messages: list[dict], think: bool, max_tokens: int | None = None):
+    """Yields ("reasoning", text) while the model thinks (Deep mode), then ("answer", text).
+    llama-server sends the thinking in a separate `reasoning_content` field."""
+    stream = _client.chat.completions.create(
+        model="local",
+        messages=messages,
+        stream=True,
+        temperature=0.6 if think else 0.7,
+        top_p=0.95 if think else 0.8,
+        # thinking needs room: a few hundred to a few thousand tokens before the answer starts
+        max_tokens=max_tokens or (7000 if think else 2048),
+        extra_body={"chat_template_kwargs": {"enable_thinking": think}, "top_k": 20},
+    )
+    for chunk in stream:
+        if not chunk.choices:
+            continue
+        d = chunk.choices[0].delta
+        extra = getattr(d, "model_extra", None) or {}
+        if extra.get("reasoning_content"):
+            yield "reasoning", extra["reasoning_content"]
+        if d.content:
+            yield "answer", d.content
+
+
 def chat(messages: list[dict], **kw) -> str:
     return "".join(chat_stream(messages, **kw))
 

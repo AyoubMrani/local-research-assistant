@@ -1,15 +1,14 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import clsx from "clsx";
 import { Check } from "lucide-react";
 import { useState } from "react";
 import { api } from "../../lib/api";
-import { ACCENTS, type Accent, useNav } from "../../lib/store";
+import { PROJECT_PALETTE, useNav } from "../../lib/store";
 import { Button, Modal } from "../../components/ui";
 
 export function NewProjectModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [color, setColor] = useState<Accent>("violet");
+  const [color, setColor] = useState<string>(PROJECT_PALETTE[0]);
   const qc = useQueryClient();
   const openProject = useNav((s) => s.openProject);
 
@@ -52,14 +51,14 @@ export function NewProjectModal({ open, onClose }: { open: boolean; onClose: () 
           />
         </Field>
         <Field label="Color">
-          <div className="flex gap-2.5">
-            {(Object.keys(ACCENTS) as Accent[]).map((c) => (
+          <div className="flex flex-wrap gap-2.5">
+            {PROJECT_PALETTE.map((c) => (
               <button
                 type="button"
                 key={c}
                 onClick={() => setColor(c)}
-                className={clsx("press grid size-8 place-items-center rounded-full", color === c && "ring-2 ring-offset-2 ring-offset-transparent")}
-                style={{ background: ACCENTS[c], ["--tw-ring-color" as string]: ACCENTS[c] }}
+                className="press grid size-7 place-items-center rounded-full"
+                style={{ background: c, boxShadow: color === c ? `0 0 0 2px var(--bg), 0 0 0 4px ${c}` : undefined }}
                 title={c}
               >
                 {color === c && <Check size={15} className="text-white" />}

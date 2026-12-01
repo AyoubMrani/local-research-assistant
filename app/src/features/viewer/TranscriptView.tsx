@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { AnimatePresence, motion } from "motion/react";
-import { FastForward, LocateFixed, Pause, Play, Plus, Quote, Rewind, Tag, X } from "lucide-react";
+import { FastForward, LocateFixed, Pause, Play, Plus, Quote, Rewind, Tag, Video, VideoOff, X } from "lucide-react";
 import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import WaveSurfer from "wavesurfer.js";
@@ -17,11 +17,13 @@ export function TranscriptView({
   projectId,
   target,
   compact,
+  video,
 }: {
   sourceId: string;
   projectId: string;
   target?: SeekTarget;
   compact?: boolean;
+  video?: boolean;   // the original file is a video: show it, driven by the same player
 }) {
   const { data: tr } = useQuery({ queryKey: ["transcript", sourceId], queryFn: () => api.transcript(sourceId) });
   const { data: codes = [] } = useQuery({ queryKey: ["codes", projectId], queryFn: () => api.codes(projectId) });
@@ -36,16 +38,26 @@ export function TranscriptView({
   const [selection, setSelection] = useState<Sel | null>(null);
   const [filter, setFilter] = useState<SpeakerFilter>("all");
   const loaded = !!tr;
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [showVideo, setShowVideo] = useState(true);
+  const [videoError, setVideoError] = useState(false);
+  // For videos the waveform comes from precomputed peaks and the <video> element does the playback,
+  // so seeking (clicking a line, a citation, a summary timestamp) moves the picture too.
+  const { data: peaks } = useQuery({ queryKey: ["peaks", sourceId], queryFn: () => api.peaks(sourceId), enabled: !!video, staleTime: Infinity });
+  const useVideo = !!video && !videoError;
 
   // waveform + player (the container only exists once the transcript has loaded)
   useEffect(() => {
     if (!loaded || !waveRef.current) return;
+    if (useVideo && (!peaks || !videoRef.current)) return;
     const css = getComputedStyle(document.documentElement);
     const accent = css.getPropertyValue("--accent").trim() || "#8b5cf6";
     const faint = css.getPropertyValue("--fg-faint").trim();
     const ws = WaveSurfer.create({
       container: waveRef.current,
-      url: api.mediaUrl(sourceId),
+      ...(useVideo
+        ? { media: videoRef.current!, peaks: [peaks!.peaks], duration: peaks!.duration }
+        : { url: api.mediaUrl(sourceId) }),
       height: compact ? 44 : 64,
       waveColor: faint,
       progressColor: accent,
@@ -68,7 +80,7 @@ export function TranscriptView({
       ws.destroy();
       wsRef.current = null;
     };
-  }, [sourceId, compact, loaded]);
+  }, [sourceId, compact, loaded, useVideo, peaks]);
 
   const turns = tr?.turns ?? [];
 
@@ -152,6 +164,23 @@ export function TranscriptView({
     <div className="flex h-full flex-col">
       {/* player */}
       <div className="border-b border-hairline px-5 pt-3 pb-3">
+        {useVideo && (
+          <div className={clsx("mb-3 overflow-hidden rounded-[16px] bg-black transition-all", !showVideo && "h-0 opacity-0")}>
+            {/* stays mounted when hidden: it is the player for this source */}
+            <video
+              ref={videoRef}
+              src={api.videoUrl(sourceId)}
+              preload="metadata"
+              playsInline
+              onError={() => setVideoError(true)}
+              onClick={() => wsRef.current?.playPause()}
+              className={clsx("mx-auto block w-full cursor-pointer object-contain", compact ? "max-h-[24vh]" : "max-h-[36vh]")}
+            />
+          </div>
+        )}
+        {video && videoError && (
+          <p className="mb-2 text-[0.78rem] text-[#ff9f0a]">This video couldn't be played here — the audio still works.</p>
+        )}
         <div ref={waveRef} className={clsx("transition-opacity", ready ? "opacity-100" : "opacity-40")} />
         <div className="mt-2 flex items-center gap-1">
           <IconButton label="Back 10 s" onClick={() => wsRef.current?.skip(-10)}><Rewind size={17} /></IconButton>
@@ -167,6 +196,15 @@ export function TranscriptView({
             {fmtTime(time)} <span className="text-faint">/ {fmtTime(tr.duration)}</span>
           </span>
           <div className="flex-1" />
+          {useVideo && (
+            <button
+              onClick={() => setShowVideo(!showVideo)}
+              className="press flex items-center gap-1.5 rounded-full px-3 py-1 text-[0.8rem] text-muted hover:bg-[var(--hover)] hover:text-fg"
+              title={showVideo ? "Hide the picture (keep the sound)" : "Show the video"}
+            >
+              {showVideo ? <VideoOff size={14} /> : <Video size={14} />} {showVideo ? "Hide video" : "Show video"}
+            </button>
+          )}
           {!follow && (
             <button onClick={() => setFollow(true)} className="press flex items-center gap-1.5 rounded-full px-3 py-1 text-[0.8rem] text-accent hover:bg-[var(--hover)]">
               <LocateFixed size={14} /> Follow audio

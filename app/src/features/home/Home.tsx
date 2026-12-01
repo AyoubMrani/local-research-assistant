@@ -3,7 +3,7 @@ import { motion } from "motion/react";
 import { FileText, FolderPlus, Mic, Plus } from "lucide-react";
 import { api } from "../../lib/api";
 import { timeAgo } from "../../lib/format";
-import { ACCENTS, type Accent, useNav } from "../../lib/store";
+import { projectColor, useNav } from "../../lib/store";
 import { Empty, Glass, spring } from "../../components/ui";
 
 export function Home({ onNewProject }: { onNewProject: () => void }) {
@@ -36,7 +36,7 @@ export function Home({ onNewProject }: { onNewProject: () => void }) {
       ) : (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(270px,1fr))] gap-5">
           {projects?.map((p, i) => {
-            const color = ACCENTS[p.color as Accent] ?? "var(--accent)";
+            const color = projectColor(p.color);
             return (
               <motion.button
                 key={p.id}

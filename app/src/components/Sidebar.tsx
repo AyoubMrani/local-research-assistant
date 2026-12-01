@@ -4,7 +4,7 @@ import { motion } from "motion/react";
 import { Home, PanelLeftClose, PanelLeftOpen, Plus, Settings2, Sparkles } from "lucide-react";
 import { useEffect } from "react";
 import { api } from "../lib/api";
-import { ACCENTS, type Accent, useNav, useSettings } from "../lib/store";
+import { projectColor, useNav, useSettings } from "../lib/store";
 import { spring } from "./ui";
 
 export function Sidebar({ onNewProject }: { onNewProject: () => void }) {
@@ -27,13 +27,15 @@ export function Sidebar({ onNewProject }: { onNewProject: () => void }) {
   }, [setSettings]);
 
   const dot =
-    status?.llm === "ready"
+    status?.llm === "ready" && status?.gpu_warning
+      ? "bg-[#ff9f0a] shadow-[0_0_8px_#ff9f0a]"
+      : status?.llm === "ready"
       ? "bg-[#30d158] shadow-[0_0_8px_#30d158]"
       : status?.llm === "starting"
         ? "bg-[#ff9f0a] animate-pulse"
         : "bg-[var(--fg-faint)]";
   const statusText =
-    status?.llm === "ready" ? "Model ready" : status?.llm === "starting" ? "Starting model…" : status?.busy ? "Processing files" : "Model idle";
+    status?.llm === "ready" && status?.gpu_warning ? "Model slowed (GPU busy)" : status?.llm === "ready" ? "Model ready" : status?.llm === "starting" ? "Starting model…" : status?.busy ? "Processing files" : "Model idle";
 
   return (
     <motion.aside
@@ -77,7 +79,7 @@ export function Sidebar({ onNewProject }: { onNewProject: () => void }) {
       )}
       <div className="scroll-y flex-1 px-3 pb-3">
         {projects.map((p) => {
-          const color = ACCENTS[p.color as Accent] ?? "var(--accent)";
+          const color = projectColor(p.color);
           return (
             <NavItem
               key={p.id}

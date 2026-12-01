@@ -2,12 +2,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowUpRight, FileDown, Loader2, Plus, Quote, Sparkles, Table2, Tags, Trash2, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Code, type Excerpt } from "../../lib/api";
 import { runExport } from "../../lib/exporting";
 import { fmtTime } from "../../lib/format";
 import { useNav } from "../../lib/store";
-import { Button, Empty, Glass, Modal, spring } from "../../components/ui";
+import { Button, Empty, Glass, Modal, ProgressBar, spring } from "../../components/ui";
 import { ROLE_META, VOICE_SYMBOL } from "../viewer/SpeakersPanel";
 
 const PALETTE = ["#8b5cf6", "#0a84ff", "#ff375f", "#30d158", "#ff9f0a", "#40c8e0", "#bf5af2", "#ffd60a", "#ac8e68", "#64d2ff"];
@@ -22,6 +22,15 @@ export function CodingView({ projectId }: { projectId: string }) {
   const [filter, setFilter] = useState<Filter>(null);
   const [newName, setNewName] = useState("");
   const [suggestOpen, setSuggestOpen] = useState(false);
+  const [guide, setGuide] = useState<boolean>(true);
+  const guideAuto = useRef(false);
+  // open while nothing is coded yet; close automatically once the first passages are tagged
+  useEffect(() => {
+    if (!guideAuto.current && excerpts.length > 0) {
+      guideAuto.current = true;
+      setGuide(false);
+    }
+  }, [excerpts.length]);
   const refresh = () => ["codes", "excerpts", "matrix"].forEach((k) => qc.invalidateQueries({ queryKey: [k, projectId] }));
 
   const add = useMutation({
@@ -84,14 +93,30 @@ export function CodingView({ projectId }: { projectId: string }) {
       {/* matrix + excerpts */}
       <div className="flex min-w-0 flex-1 flex-col gap-4">
         <Glass className="shrink-0 rounded-[var(--radius-xl)]">
-          <div className="flex items-center justify-between px-5 pt-4 pb-2">
+          <div className="flex items-center gap-2 px-5 pt-4 pb-2">
             <h3 className="font-semibold tracking-tight">Participants × themes</h3>
-            <span className="text-[0.76rem] text-faint">Click a cell to see its excerpts</span>
+            <button
+              onClick={() => setGuide(!guide)}
+              className={clsx("press grid size-6 place-items-center rounded-full text-[0.8rem] font-bold", guide ? "bg-accent text-white" : "bg-[var(--hover)] text-muted hover:text-fg")}
+              title="How does this work?"
+            >
+              ?
+            </button>
+            <span className="ml-auto text-[0.76rem] text-faint">Each number = how many passages you tagged · click it to read them</span>
           </div>
+          <AnimatePresence initial={false}>
+            {guide && (
+              <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
+                <CodingGuide hasThemes={codes.length > 0} hasExcerpts={excerpts.length > 0} onSuggest={() => setSuggestOpen(true)} />
+              </motion.div>
+            )}
+          </AnimatePresence>
           {!matrix || matrix.rows.length === 0 || matrix.codes.length === 0 ? (
-            <p className="px-5 pb-5 text-[0.86rem] text-muted">
-              Open an interview in the <b>Library</b>, select a passage and tag it with a theme — the table fills in as you code.
-            </p>
+            !guide && (
+              <p className="px-5 pb-5 text-[0.86rem] text-muted">
+                The table fills in as you tag passages. Click <b>?</b> to see how.
+              </p>
+            )
           ) : (
             <div className="scroll-y max-h-[38vh] overflow-x-auto px-3 pb-3">
               <table className="w-full border-separate border-spacing-1 text-[0.84rem]">
@@ -295,7 +320,10 @@ function SuggestModal({ open, onClose, projectId, onAdded }: { open: boolean; on
         </div>
       )}
       {suggest.isPending && (
-        <div className="flex items-center gap-2 py-6 text-muted"><Loader2 size={16} className="animate-spin" /> Reading your sources…</div>
+        <div className="flex flex-col gap-2 py-6 text-muted">
+          <span className="flex items-center gap-2"><Loader2 size={16} className="animate-spin" /> Reading your sources and looking for recurring themes…</span>
+          <ProgressBar />
+        </div>
       )}
       {suggest.data && (
         <div className="flex flex-col gap-2">
@@ -325,5 +353,59 @@ function SuggestModal({ open, onClose, projectId, onAdded }: { open: boolean; on
         </div>
       )}
     </Modal>
+  );
+}
+
+/** Step-by-step explanation of qualitative coding in the app (shown until the first passages are tagged). */
+function CodingGuide({ hasThemes, hasExcerpts, onSuggest }: { hasThemes: boolean; hasExcerpts: boolean; onSuggest: () => void }) {
+  const { projectId, setTab } = useNav();
+  const steps = [
+    {
+      done: hasThemes,
+      title: "1 · Make your themes",
+      text: (
+        <>
+          Themes (codes) are the ideas you look for, e.g. <i>"Trust in teachers"</i>. Type one in the list on the left, or
+          let the assistant{" "}
+          <button onClick={onSuggest} className="font-medium text-accent hover:underline">suggest themes</button> from your sources.
+        </>
+      ),
+    },
+    {
+      done: hasExcerpts,
+      title: "2 · Tag passages",
+      text: (
+        <>
+          Open an interview in the{" "}
+          <button onClick={() => projectId && setTab("library")} className="font-medium text-accent hover:underline">Library</button>,{" "}
+          <b>select some text</b> with the mouse, and choose a theme in the little toolbar that appears. The passage gets highlighted in
+          the theme's color.
+        </>
+      ),
+    },
+    {
+      done: hasExcerpts,
+      title: "3 · Read the table",
+      text: (
+        <>
+          Each <b>row is a participant</b> (one speaker of one interview), each <b>column a theme</b>. A cell counts how many passages
+          from that person you tagged with that theme — darker means more. <b>Click a cell</b> to read those passages below, and
+          export everything to Word or Excel (CSV).
+        </>
+      ),
+    },
+  ];
+  return (
+    <div className="mx-4 mb-3 grid grid-cols-3 gap-2.5">
+      {steps.map((s) => (
+        <div key={s.title} className={clsx("rounded-[14px] border p-3 text-[0.82rem] leading-relaxed", s.done ? "border-[#30d158]/30 bg-[#30d158]/8" : "border-hairline bg-[var(--hover)]")}>
+          <div className="mb-1 flex items-center gap-1.5 font-semibold">
+            {s.done && <span className="text-[#30d158]">✓</span>}
+            {s.title}
+          </div>
+          <div className="text-muted">{s.text}</div>
+        </div>
+      ))}
+    </div>
   );
 }

@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from "motion/react";
 import { AlertTriangle, Brain, FileCheck2, Info, X } from "lucide-react";
 import { useToasts } from "../lib/store";
-import { spring } from "./ui";
+import { ProgressBar, spring } from "./ui";
 
 /** Glass notifications, bottom-right (e.g. "Remembered: …"). */
 export function Toaster() {
@@ -25,6 +25,7 @@ export function Toaster() {
             <div className="min-w-0 flex-1">
               <div className="text-[0.86rem] font-semibold">{t.title}</div>
               {t.text && <div className="mt-0.5 line-clamp-3 text-[0.82rem] text-muted">{t.text}</div>}
+              {t.busy && <ProgressBar className="mt-2" />}
               {t.action && (
                 <button
                   onClick={() => {

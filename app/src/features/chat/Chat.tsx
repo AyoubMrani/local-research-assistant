@@ -1,13 +1,13 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowUp, Brain, ChevronDown, FileText, Mic, PanelLeftOpen, Search, ShieldAlert, ShieldCheck, Sparkles, Square, SquarePen } from "lucide-react";
+import { ArrowDown, ArrowUp, Brain, ChevronDown, Gauge, FileText, Mic, PanelLeftOpen, Search, ShieldAlert, ShieldCheck, Sparkles, Square, SquarePen } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, type Checks, type Citation, type Conversation, type Message, streamChat } from "../../lib/api";
 import { useNav, useSettings } from "../../lib/store";
-import { Glass, spring } from "../../components/ui";
+import { Glass, ProgressBar, fractionFrom, spring } from "../../components/ui";
 import { CitePill, citeLabel } from "./CitationHover";
 import { ConversationList } from "./ConversationList";
 
@@ -27,6 +27,7 @@ type Pending = {
   checks?: Checks;
   query?: string;
   memoryUsed?: string[];
+  reasoning?: string;
 };
 
 export function Chat({ projectId }: { projectId: string }) {
@@ -59,9 +60,30 @@ export function Chat({ projectId }: { projectId: string }) {
     openConversation(convs[0]?.id ?? null);
   }, [convsLoaded, convs, cid, openConversation, pending?.cid]);
 
+  // Follow the answer while it streams ONLY if the user is at the bottom; scrolling up stops it,
+  // and a "Jump to latest" button brings it back.
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [atBottom, setAtBottom] = useState(true);
+  const atBottomRef = useRef(true);
+  const onScroll = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const near = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+    atBottomRef.current = near;
+    setAtBottom(near);
+  };
+  const toBottom = (smooth = false) => {
+    const el = scrollRef.current;
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: smooth ? "smooth" : "auto" });
+  };
   useEffect(() => {
-    endRef.current?.scrollIntoView({ block: "end" });
-  }, [messages.length, pending?.answer, pending?.status, cid]);
+    if (atBottomRef.current) toBottom();
+  }, [messages.length, pending?.answer, pending?.status, pending?.reasoning]);
+  useEffect(() => {
+    atBottomRef.current = true;
+    setAtBottom(true);
+    requestAnimationFrame(() => toBottom());
+  }, [cid]);
 
   const addToList = (c: Conversation) =>
     qc.setQueryData<Conversation[]>(["conversations", projectId], (old) => [c, ...(old ?? [])]);
@@ -90,8 +112,10 @@ export function Chat({ projectId }: { projectId: string }) {
     }
     const ac = new AbortController();
     abortRef.current = ac;
-    let p: Pending = { cid: id, question, status: "Thinking…", answer: "", sources: [] };
+    let p: Pending = { cid: id, question, status: "Thinking…", answer: "", sources: [], reasoning: "" };
     setPending(p);
+    atBottomRef.current = true; // sending a question always follows the new answer
+    setAtBottom(true);
     try {
       await streamChat(
         id,
@@ -100,6 +124,7 @@ export function Chat({ projectId }: { projectId: string }) {
           status: (status) => setPending((p = { ...p, status })),
           sources: (sources) => setPending((p = { ...p, sources, status: "Writing…" })),
           token: (t) => setPending((p = { ...p, answer: p.answer + t })),
+          reasoning: (t) => setPending((p = { ...p, reasoning: (p.reasoning ?? "") + t })),
           query: (query) => setPending((p = { ...p, query })),
           memoryUsed: (memoryUsed) => setPending((p = { ...p, memoryUsed })),
           checks: ({ content, ...checks }) => setPending((p = { ...p, answer: content, checks, status: "" })),
@@ -153,7 +178,10 @@ export function Chat({ projectId }: { projectId: string }) {
         </div>
       )}
     <div className="relative flex min-w-0 flex-1 flex-col">
+      <GpuNotice />
       <div
+        ref={scrollRef}
+        onScroll={onScroll}
         className="scroll-y flex-1"
         style={{ maskImage: "linear-gradient(to bottom, black calc(100% - 170px), transparent calc(100% - 50px))" }}
       >
@@ -168,6 +196,7 @@ export function Chat({ projectId }: { projectId: string }) {
                 status={shown.answer && shown.status !== "Checking citations…" ? undefined : shown.status}
                 query={shown.query}
                 memoryUsed={shown.memoryUsed}
+                reasoning={shown.reasoning}
                 streaming={!shown.checks}
               />
             </>
@@ -176,6 +205,24 @@ export function Chat({ projectId }: { projectId: string }) {
           <div ref={endRef} />
         </div>
       </div>
+
+      <AnimatePresence>
+        {!atBottom && (
+          <motion.button
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 8 }}
+            onClick={() => {
+              atBottomRef.current = true;
+              setAtBottom(true);
+              toBottom(true);
+            }}
+            className="glass glass-strong press absolute bottom-28 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[0.82rem] font-medium"
+          >
+            <ArrowDown size={14} /> {pending ? "Follow the answer" : "Jump to latest"}
+          </motion.button>
+        )}
+      </AnimatePresence>
 
       {/* floating composer */}
       <div className="pointer-events-none absolute inset-x-0 bottom-0 px-4 pb-2">
@@ -276,12 +323,14 @@ function Answer({
   streaming,
   query: liveQuery,
   memoryUsed: liveMemory,
+  reasoning,
 }: {
   m: Message;
   status?: string;
   streaming?: boolean;
   query?: string;
   memoryUsed?: string[];
+  reasoning?: string;
 }) {
   const openSource = useNav((s) => s.openSource);
   const [showSources, setShowSources] = useState(false);
@@ -326,7 +375,14 @@ function Answer({
             )}
           </div>
         )}
-        {status && <div className="shimmer py-1 text-[0.95rem] font-medium">{status}</div>}
+        {reasoning && <Reasoning text={reasoning} done={!!m.content} />}
+        {status && (
+          <div className="py-1">
+            <div className="shimmer text-[0.95rem] font-medium">{status}</div>
+            {/* long steps (e.g. "Summarizing … part 2 of 6") get a real progress bar */}
+            {fractionFrom(status) != null && <ProgressBar value={fractionFrom(status)} className="mt-1.5 max-w-[360px]" />}
+          </div>
+        )}
         {m.content && (
           <div className="prose-chat">
             <ReactMarkdown
@@ -338,6 +394,11 @@ function Answer({
                   if (!Number.isNaN(n)) return <CitePill n={n} c={c} weak={weak.has(n)} onOpen={open} />;
                   return <a href={href} target="_blank" rel="noreferrer" className="text-accent underline">{children}</a>;
                 },
+                table: ({ children }) => (
+                  <div className="table-wrap">
+                    <table>{children}</table>
+                  </div>
+                ),
               }}
             >
               {withCitationLinks(m.content) + (streaming ? " ▍" : "")}
@@ -402,5 +463,61 @@ function CheckBadge({ checks }: { checks: Checks }) {
         ? `${checks.verified}/${checks.total} citations checked`
         : `${checks.total - checks.verified} weak citation${checks.total - checks.verified > 1 ? "s" : ""}`}
     </span>
+  );
+}
+
+/** Deep mode: the model's reasoning, shown live while it thinks, folded once the answer starts. */
+function Reasoning({ text, done }: { text: string; done: boolean }) {
+  const [open, setOpen] = useState(false);
+  const show = open || !done;
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!done && ref.current) ref.current.scrollTop = ref.current.scrollHeight;
+  }, [text, done]);
+  return (
+    <div className="mb-2 rounded-[14px] border border-hairline bg-[var(--hover)]">
+      <button onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 px-3 py-2 text-left text-[0.8rem] font-medium text-muted">
+        <Brain size={14} className={clsx("text-accent", !done && "animate-pulse")} />
+        {done ? "Reasoning" : <span className="shimmer">Thinking it through…</span>}
+        <span className="text-faint">· {Math.round(text.split(/\s+/).length)} words</span>
+        <ChevronDown size={14} className={clsx("ml-auto transition-transform", show && "rotate-180")} />
+      </button>
+      {show && (
+        <div ref={ref} className="scroll-y max-h-[180px] px-3 pb-2.5 text-[0.8rem] leading-relaxed whitespace-pre-wrap text-faint">
+          {text}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Shown when other programs (games…) occupy the graphics card, which slows the model down. */
+function GpuNotice() {
+  const status = useNav((s) => s.status);
+  const [hidden, setHidden] = useState(false);
+  const [restarting, setRestarting] = useState(false);
+  if (!status?.gpu_warning || hidden) return null;
+  return (
+    <div className="mx-auto mb-2 flex w-full max-w-[820px] items-start gap-3 rounded-[16px] border border-[#ff9f0a]/30 bg-[#ff9f0a]/10 px-4 py-2.5 text-[0.82rem]">
+      <Gauge size={16} className="mt-0.5 shrink-0 text-[#ff9f0a]" />
+      <p className="flex-1 text-[color-mix(in_oklab,var(--fg)_85%,transparent)]">{status.gpu_warning}</p>
+      <button
+        disabled={restarting}
+        onClick={async () => {
+          setRestarting(true);
+          try {
+            await api.restartModel();
+          } finally {
+            setRestarting(false);
+          }
+        }}
+        className="press shrink-0 rounded-[9px] bg-[#ff9f0a]/20 px-2.5 py-1 font-medium text-[#ff9f0a] hover:bg-[#ff9f0a]/30"
+      >
+        {restarting ? "Restarting…" : "Restart model"}
+      </button>
+      <button onClick={() => setHidden(true)} className="text-faint hover:text-fg" aria-label="Hide">
+        ×
+      </button>
+    </div>
   );
 }

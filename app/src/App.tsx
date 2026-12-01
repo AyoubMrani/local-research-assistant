@@ -97,6 +97,7 @@ function Workspace() {
     <>
       <Sidebar onNewProject={() => setNewOpen(true)} />
       <main className="relative z-10 min-w-0 flex-1">
+        <BusyBar />
         <AnimatePresence mode="wait">
           <motion.div
             key={projectId ?? "home"}
@@ -158,5 +159,25 @@ function Splash() {
         )}
       </div>
     </div>
+  );
+}
+
+/** Thin bar at the top of the window whenever the engine is working on something (imports, summaries…). */
+function BusyBar() {
+  const busy = useNav((s) => s.status?.busy);
+  return (
+    <AnimatePresence>
+      {busy && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          title="Working on your files…"
+          className="pointer-events-none absolute inset-x-6 top-0 z-30 h-[3px] overflow-hidden rounded-full"
+        >
+          <div className="indeterminate absolute inset-y-0 w-1/3 rounded-full bg-accent shadow-[0_0_10px_var(--accent)]" />
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

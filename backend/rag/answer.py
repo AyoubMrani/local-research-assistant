@@ -14,7 +14,9 @@ Rules:
 - Do not guess beyond the sources: don't infer feelings, intentions or biographical facts that are not stated.
 - Report content faithfully, including sensitive or disturbing material — this is academic research.
 - When quoting interviews, keep the speaker's words exact and mention emotions/tone when relevant.
-- Answer in the same language as the question. Be clear and well structured."""
+- Answer in the same language as the question. Be clear and well structured.
+- When you compare several people, sources, themes or figures, put the comparison in a Markdown table
+  (one row per item, short cells, citations inside the cells)."""
 
 
 def fmt_time(sec: float) -> str:

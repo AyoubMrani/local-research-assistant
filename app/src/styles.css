@@ -143,6 +143,19 @@ html[data-mica="true"] { --blob-opacity: calc(0.12 + 0.42 * var(--bg-vivid)); }
 }
 @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 
+/* animated bar for work of unknown length */
+.indeterminate { animation: indeterminate 1.3s ease-in-out infinite; }
+@keyframes indeterminate { 0% { left: -35%; } 100% { left: 100%; } }
+[data-reduce-motion="true"] .indeterminate { animation: none; left: 33%; }
+
+/* tables in answers / summaries */
+.table-wrap { overflow-x: auto; margin: 0.8em 0; border-radius: 14px; border: 1px solid var(--hairline); background: var(--hover); }
+.prose-chat .table-wrap table { margin: 0; width: 100%; border-collapse: collapse; font-size: 0.9em; }
+.prose-chat .table-wrap th { text-align: left; font-weight: 650; background: color-mix(in oklab, var(--accent) 12%, transparent); }
+.prose-chat .table-wrap th, .prose-chat .table-wrap td { border: none; border-bottom: 1px solid var(--hairline); padding: 0.5em 0.8em; vertical-align: top; }
+.prose-chat .table-wrap tr:last-child td { border-bottom: none; }
+.prose-chat .table-wrap tbody tr:nth-child(even) td { background: color-mix(in oklab, var(--fg) 3%, transparent); }
+
 /* form fields */
 .input {
   height: 2.65rem;

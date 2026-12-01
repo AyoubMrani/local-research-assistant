@@ -133,7 +133,29 @@ export type MemoryItem = {
   updated_at: number;
 };
 
-export type Status = { llm: "stopped" | "starting" | "ready"; warm: boolean; busy: boolean; vram_mb: number };
+export type Status = { llm: "stopped" | "starting" | "ready"; warm: boolean; busy: boolean; vram_mb: number; setup_ready: boolean };
+
+export type SetupComponent = {
+  id: string;
+  label: string;
+  description: string;
+  size_gb: number;
+  installed: boolean;
+  progress: { value: number; detail: string } | null;
+  error: string | null;
+};
+
+export type SetupStatus = {
+  ready: boolean;
+  running: boolean;
+  current: string | null;
+  components: SetupComponent[];
+  home: string;
+  packaged: boolean;
+  free_gb: number;
+  missing_gb: number;
+  gpu: { name: string; vram_gb: number; cuda: boolean };
+};
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const r = await fetch(API_BASE + path, init);
@@ -155,6 +177,10 @@ const json = (method: string, body: unknown): RequestInit => ({
 
 export const api = {
   status: () => req<Status>("/api/status"),
+  setupStatus: () => req<SetupStatus>("/api/setup/status"),
+  setupStart: () => req("/api/setup/start", { method: "POST" }),
+  setupImport: (path: string, includeData: boolean) =>
+    req<{ imported: string[]; data: string; status: SetupStatus }>("/api/setup/import", json("POST", { path, include_data: includeData })),
   projects: () => req<Project[]>("/api/projects"),
   project: (id: string) => req<Project>(`/api/projects/${id}`),
   createProject: (b: { name: string; description: string; color: string }) =>

@@ -20,3 +20,4 @@ app/src-tauri/target/
 .env
 *.env
 app/src-tauri/gen/
+app/src-tauri/engine-stage/

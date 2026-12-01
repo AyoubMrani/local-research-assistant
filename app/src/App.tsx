@@ -9,9 +9,11 @@ import { Home } from "./features/home/Home";
 import { NewProjectModal } from "./features/home/NewProjectModal";
 import { ProjectView } from "./features/project/ProjectView";
 import { SettingsModal } from "./features/settings/Settings";
+import { SetupScreen } from "./features/setup/SetupScreen";
 import { Toaster } from "./components/Toaster";
 import { api } from "./lib/api";
 import { isDesktop } from "./lib/env";
+import { engineState, retryEngine } from "./lib/desktop";
 import { useLiveEvents } from "./lib/events";
 import { ACCENTS, useNav, useSettings } from "./lib/store";
 
@@ -48,20 +50,32 @@ function useApplyAppearance() {
 export default function App() {
   useApplyAppearance();
   // The engine can take ~20–40 s to start (loading AI libraries): show a splash until it answers.
-  const { isSuccess: engineUp } = useQuery({
+  const { data: ping, isSuccess: engineUp } = useQuery({
     queryKey: ["engine-ping"],
     queryFn: api.status,
     retry: true,
     retryDelay: 1000,
     staleTime: Infinity,
   });
+  // First launch: models not downloaded yet -> setup screen (polls until everything is installed).
+  const { data: setup } = useQuery({
+    queryKey: ["setup-ready"],
+    queryFn: api.status,
+    enabled: engineUp && ping?.setup_ready === false,
+    refetchInterval: 3000,
+  });
+  const needsSetup = engineUp && ping?.setup_ready === false && !setup?.setup_ready;
 
   return (
     <div className="relative flex h-screen w-screen flex-col overflow-hidden">
       <Background />
       <TitleBar />
       <AnimatePresence mode="wait">
-        {engineUp ? (
+        {needsSetup ? (
+          <motion.div key="setup" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="flex min-h-0 flex-1">
+            <SetupScreen />
+          </motion.div>
+        ) : engineUp ? (
           <motion.div key="app" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex min-h-0 flex-1">
             <Workspace />
           </motion.div>
@@ -103,19 +117,45 @@ function Workspace() {
   );
 }
 
+const PHASES: Record<string, string> = {
+  checking: "Starting your local research engine…",
+  "installing-runtime": "Installing the AI runtime — first launch only, this can take several minutes…",
+  starting: "Starting your local research engine…",
+  running: "Connecting…",
+};
+
+/** Shown until the engine answers. In the desktop app it also reports first-launch installation and errors. */
 function Splash() {
+  const { data: es } = useQuery({ queryKey: ["engine-state"], queryFn: engineState, refetchInterval: 700, enabled: isDesktop });
+  const failed = es?.phase === "failed";
   return (
-    <div className="relative z-10 flex flex-1 flex-col items-center justify-center gap-5 pb-16">
+    <div className="relative z-10 flex flex-1 flex-col items-center justify-center gap-5 px-8 pb-16">
       <motion.div
-        animate={{ scale: [1, 1.06, 1] }}
+        animate={failed ? { scale: 1 } : { scale: [1, 1.06, 1] }}
         transition={{ duration: 2.4, repeat: Infinity, ease: "easeInOut" }}
         className="grid size-20 place-items-center rounded-[24px] bg-accent text-white shadow-[0_16px_50px_-10px_var(--accent),inset_0_1px_0_rgb(255_255_255/0.35)]"
       >
         <Sparkles size={36} />
       </motion.div>
-      <div className="text-center">
+      <div className="max-w-[640px] text-center">
         <h1 className="text-[1.6rem] font-bold tracking-[-0.025em]">PhD Assistant</h1>
-        <p className="shimmer mt-1 font-medium">Starting your local research engine…</p>
+        {failed ? (
+          <div className="glass mt-4 rounded-[18px] p-4 text-left">
+            <p className="font-semibold text-[#ff453a]">The local engine could not start.</p>
+            <pre className="scroll-y mt-2 max-h-[180px] whitespace-pre-wrap text-[0.78rem] text-muted">{es?.detail}</pre>
+            {es?.home && <p className="mt-2 text-[0.76rem] text-faint">Logs: {es.home}\logs</p>}
+            <button onClick={() => retryEngine()} className="press mt-3 h-9 rounded-[11px] bg-accent px-4 text-[0.88rem] font-medium text-white">
+              Try again
+            </button>
+          </div>
+        ) : (
+          <>
+            <p className="shimmer mt-1 font-medium">{PHASES[es?.phase ?? ""] ?? PHASES.checking}</p>
+            {es?.phase === "installing-runtime" && es.detail && (
+              <p className="mt-2 truncate text-[0.78rem] tabular-nums text-faint">{es.detail}</p>
+            )}
+          </>
+        )}
       </div>
     </div>
   );

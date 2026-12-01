@@ -51,7 +51,11 @@ def _converter(ocr: bool):
 
     from core.gpu import device
 
+    from core.config import DOCLING_MODELS
+
     opts = PdfPipelineOptions(do_ocr=ocr, do_table_structure=True)
+    if DOCLING_MODELS.exists() and any(DOCLING_MODELS.iterdir()):
+        opts.artifacts_path = str(DOCLING_MODELS)   # installed app: models downloaded at setup
     opts.table_structure_options.mode = TableFormerMode.FAST
     opts.accelerator_options = AcceleratorOptions(
         device=AcceleratorDevice.CUDA if device() == "cuda" else AcceleratorDevice.CPU,

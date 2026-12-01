@@ -15,7 +15,7 @@ from sqlmodel import select
 
 from core.gpu import setup_cuda_dlls
 
-from . import coding, events, exports, jobs, storage
+from . import coding, events, exports, jobs, setup, storage
 from .db import Code, Conversation, Excerpt, Message, Project, Source, init_db, session
 
 setup_cuda_dlls()
@@ -25,6 +25,9 @@ STATE = {"llm": "stopped", "warm": False}
 
 def _warmup() -> None:
     """Load chat-time models in the background so the first question is fast."""
+    from . import setup
+    if not setup.ready():
+        return   # first run: the setup screen downloads the models first
     try:
         from rag.models import query_embedder, reranker
         query_embedder()
@@ -61,6 +64,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="PHD Assistant", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+app.include_router(setup.router)
 app.include_router(coding.router)
 app.include_router(exports.router)
 
@@ -74,8 +78,9 @@ def status() -> dict:
         STATE["llm"] = "ready"
     elif STATE["llm"] == "ready":
         STATE["llm"] = "stopped"
+    from . import setup
     return {"llm": STATE["llm"], "warm": STATE["warm"], "busy": jobs.busy(),
-            "vram_mb": vram_used_mb()}
+            "vram_mb": vram_used_mb(), "setup_ready": setup.ready()}
 
 
 @app.get("/api/status")

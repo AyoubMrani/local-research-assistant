@@ -1,84 +1,242 @@
-//! Desktop shell: opens the glass window and manages the local Python engine (FastAPI backend).
+//! Desktop shell: opens the glass window and manages the local engine (Python / FastAPI).
 //!
-//! On launch: if the engine isn't already running on 127.0.0.1:47821, start it with `uv`.
-//! On exit: ask it to shut down gracefully (it also stops llama-server), then kill if needed.
+//! Development (debug build, or PHD_ASSISTANT_ROOT set): the engine runs from the repository with
+//! `uv run --project backend …` (models, data in the repository).
+//!
+//! Installed app: everything lives in %LOCALAPPDATA%\PhD Assistant (PHD_HOME):
+//!   runtime\  private Python + packages, installed by the bundled uv.exe on first launch
+//!   models\, bin\, data\  downloaded / created by the in-app setup screen
+//! The engine source ships with the app as the "engine" resource folder.
+//!
+//! The UI polls `engine_state` to show what is happening before the engine can answer.
 
-use std::fs::File;
-use std::io::Write;
+use std::fs::{self, File};
+use std::io::{BufRead, BufReader, Write};
 use std::net::{SocketAddr, TcpStream};
-use std::path::PathBuf;
-use std::process::{Child, Command};
-use std::sync::Mutex;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use tauri::{Manager, RunEvent};
+use serde::Serialize;
+use tauri::{Manager, RunEvent, State};
 
 const API_ADDR: &str = "127.0.0.1:47821";
 
-struct Engine(Mutex<Option<Child>>);
+#[derive(Clone, Serialize, Default)]
+struct EngineState {
+    /// checking | installing-runtime | starting | running | failed
+    phase: String,
+    detail: String,
+    home: String,
+    packaged: bool,
+}
+
+#[derive(Default)]
+struct Shared {
+    state: Mutex<EngineState>,
+    child: Mutex<Option<Child>>,
+}
+
+type SharedState = Arc<Shared>;
+
+fn set(shared: &Shared, phase: &str, detail: impl Into<String>) {
+    if let Ok(mut s) = shared.state.lock() {
+        s.phase = phase.to_string();
+        s.detail = detail.into();
+    }
+}
 
 fn engine_up() -> bool {
     let addr: SocketAddr = API_ADDR.parse().unwrap();
     TcpStream::connect_timeout(&addr, Duration::from_millis(300)).is_ok()
 }
 
-/// Project folder holding `backend/`, `models/`, `data/`.
-/// Override with PHD_ASSISTANT_ROOT; in development it's two levels above src-tauri.
-fn project_root() -> PathBuf {
+#[cfg(windows)]
+fn no_window(cmd: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+}
+#[cfg(not(windows))]
+fn no_window(_: &mut Command) {}
+
+/// Repository root (development only).
+fn repo_root() -> PathBuf {
     if let Ok(p) = std::env::var("PHD_ASSISTANT_ROOT") {
         return PathBuf::from(p);
     }
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("..")
-        .join("..")
-        .canonicalize()
-        .unwrap_or_else(|_| PathBuf::from("."))
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("..").canonicalize().unwrap_or_else(|_| PathBuf::from("."))
 }
 
-fn start_engine() -> Option<Child> {
-    if engine_up() {
-        log::info!("engine already running, reusing it");
+fn app_home() -> PathBuf {
+    if let Ok(p) = std::env::var("PHD_HOME") {
+        return PathBuf::from(p); // lets you test a clean install in another folder
+    }
+    let base = std::env::var("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from("."));
+    base.join("PhD Assistant")
+}
+
+struct Packaged {
+    engine: PathBuf, // bundled engine source (resource folder)
+    home: PathBuf,
+}
+
+fn packaged_paths(app: &tauri::AppHandle) -> Option<Packaged> {
+    if cfg!(debug_assertions) || std::env::var("PHD_ASSISTANT_ROOT").is_ok() {
         return None;
     }
-    let root = project_root();
-    let _ = std::fs::create_dir_all(root.join("data"));
-    let mut cmd = Command::new("uv");
-    cmd.args([
-        "run", "--project", "backend", "uvicorn", "app.main:app", "--app-dir", "backend",
-        "--host", "127.0.0.1", "--port", "47821",
-    ])
-    .current_dir(&root)
-    .env("PYTHONIOENCODING", "utf-8");
-    if let Ok(log) = File::create(root.join("data").join("server.log")) {
+    let engine = app.path().resource_dir().ok()?.join("engine");
+    if !engine.join("pyproject.toml").exists() {
+        return None;
+    }
+    Some(Packaged { engine, home: app_home() })
+}
+
+/// Small stable fingerprint of uv.lock, so the runtime is re-synced only when dependencies change.
+fn fingerprint(path: &Path) -> String {
+    let bytes = fs::read(path).unwrap_or_default();
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in bytes {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("{h:016x}")
+}
+
+fn tail(path: &Path, lines: usize) -> String {
+    let text = fs::read_to_string(path).unwrap_or_default();
+    let all: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    all[all.len().saturating_sub(lines)..].join("\n")
+}
+
+/// Install (or update) the private Python runtime with the bundled uv.exe.
+fn install_runtime(shared: &Shared, p: &Packaged) -> Result<PathBuf, String> {
+    let runtime = p.home.join("runtime");
+    let venv = runtime.join("venv");
+    let python = venv.join("Scripts").join("python.exe");
+    let marker = runtime.join(".synced");
+    let wanted = fingerprint(&p.engine.join("uv.lock"));
+    if python.exists() && fs::read_to_string(&marker).map(|m| m.trim() == wanted).unwrap_or(false) {
+        return Ok(python);
+    }
+    set(shared, "installing-runtime", "Preparing the AI runtime (first launch only)…");
+    fs::create_dir_all(&runtime).map_err(|e| e.to_string())?;
+    let log_path = p.home.join("logs").join("runtime-install.log");
+    let _ = fs::create_dir_all(log_path.parent().unwrap());
+    let mut log = File::create(&log_path).ok();
+
+    let mut cmd = Command::new(p.engine.join("uv.exe"));
+    cmd.args(["sync", "--frozen", "--python", "3.11", "--project"])
+        .arg(&p.engine)
+        // uv's standard cache and managed-Python folders are shared on purpose: packages already
+        // downloaded on this PC (e.g. PyTorch, ~3 GB) are hard-linked instead of downloaded again.
+        .env("UV_PROJECT_ENVIRONMENT", &venv)
+        .env("UV_PYTHON_PREFERENCE", "only-managed")
+        .env("UV_NO_PROGRESS", "1")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    no_window(&mut cmd);
+    let mut child = cmd.spawn().map_err(|e| format!("Could not start uv: {e}"))?;
+    let stderr = child.stderr.take().unwrap();
+    for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+        if let Some(f) = log.as_mut() {
+            let _ = writeln!(f, "{line}");
+        }
+        let l = line.trim();
+        if !l.is_empty() {
+            set(shared, "installing-runtime", l.to_string());
+        }
+    }
+    let ok = child.wait().map(|s| s.success()).unwrap_or(false);
+    if !ok || !python.exists() {
+        return Err(format!("Installing the runtime failed.\n{}", tail(&log_path, 6)));
+    }
+    let _ = fs::write(&marker, wanted);
+    Ok(python)
+}
+
+fn spawn_engine(shared: &Shared, app: &tauri::AppHandle) -> Result<Option<Child>, String> {
+    if engine_up() {
+        log::info!("engine already running, reusing it");
+        return Ok(None);
+    }
+    let (mut cmd, log_path, home) = match packaged_paths(app) {
+        Some(p) => {
+            let python = install_runtime(shared, &p)?;
+            set(shared, "starting", "Starting the local engine…");
+            let logs = p.home.join("logs");
+            let _ = fs::create_dir_all(&logs);
+            let mut cmd = Command::new(python);
+            cmd.args(["-m", "uvicorn", "app.main:app", "--app-dir"])
+                .arg(&p.engine)
+                .args(["--host", "127.0.0.1", "--port", "47821"])
+                .current_dir(&p.home)
+                .env("PHD_HOME", &p.home)
+                .env("HF_HOME", p.home.join("hf"))
+                .env("PYTHONPYCACHEPREFIX", p.home.join("runtime").join("pycache"))
+                .env("PYTHONIOENCODING", "utf-8");
+            (cmd, logs.join("engine.log"), p.home)
+        }
+        None => {
+            set(shared, "starting", "Starting the local engine…");
+            let root = repo_root();
+            let _ = fs::create_dir_all(root.join("data"));
+            let mut cmd = Command::new("uv");
+            cmd.args(["run", "--project", "backend", "uvicorn", "app.main:app", "--app-dir", "backend",
+                      "--host", "127.0.0.1", "--port", "47821"])
+                .current_dir(&root)
+                .env("PYTHONIOENCODING", "utf-8");
+            (cmd, root.join("data").join("server.log"), root)
+        }
+    };
+    if let Ok(mut s) = shared.state.lock() {
+        s.home = home.display().to_string();
+    }
+    if let Ok(log) = File::create(&log_path) {
         if let Ok(err) = log.try_clone() {
             cmd.stdout(log).stderr(err);
         }
     }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
-    match cmd.spawn() {
-        Ok(child) => {
-            log::info!("engine started (pid {})", child.id());
-            Some(child)
+    no_window(&mut cmd);
+    let mut child = cmd.spawn().map_err(|e| format!("Could not start the engine: {e}"))?;
+
+    // Wait until it answers (loading the AI libraries takes 20–60 s), or until it dies.
+    let deadline = Instant::now() + Duration::from_secs(600);
+    while Instant::now() < deadline {
+        if engine_up() {
+            return Ok(Some(child));
         }
-        Err(e) => {
-            log::error!("could not start engine: {e}");
-            None
+        if let Ok(Some(status)) = child.try_wait() {
+            return Err(format!("The engine stopped ({status}).\n{}", tail(&log_path, 8)));
         }
+        std::thread::sleep(Duration::from_millis(500));
     }
+    let _ = child.kill();
+    Err(format!("The engine did not start in time.\n{}", tail(&log_path, 8)))
+}
+
+fn boot(app: tauri::AppHandle, shared: SharedState) {
+    std::thread::spawn(move || {
+        set(&shared, "checking", "");
+        match spawn_engine(&shared, &app) {
+            Ok(child) => {
+                if let Ok(mut c) = shared.child.lock() {
+                    *c = child;
+                }
+                set(&shared, "running", "");
+            }
+            Err(e) => {
+                log::error!("{e}");
+                set(&shared, "failed", e);
+            }
+        }
+    });
 }
 
 fn stop_engine(child: Option<Child>) {
     let Some(mut child) = child else { return };
-    // Graceful: the API stops llama-server, then exits.
     if let Ok(mut s) = TcpStream::connect(API_ADDR) {
-        let _ = s.write_all(
-            b"POST /api/shutdown HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-        );
+        let _ = s.write_all(b"POST /api/shutdown HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
     }
     let deadline = Instant::now() + Duration::from_secs(8);
     while Instant::now() < deadline {
@@ -90,18 +248,35 @@ fn stop_engine(child: Option<Child>) {
     let _ = child.kill();
 }
 
+#[tauri::command]
+fn engine_state(shared: State<SharedState>) -> EngineState {
+    shared.state.lock().map(|s| s.clone()).unwrap_or_default()
+}
+
+#[tauri::command]
+fn retry_engine(app: tauri::AppHandle, shared: State<SharedState>) {
+    let phase = shared.state.lock().map(|s| s.phase.clone()).unwrap_or_default();
+    if phase == "failed" {
+        boot(app, shared.inner().clone());
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let shared: SharedState = Arc::new(Shared::default());
     let app = tauri::Builder::default()
-        .setup(|app| {
+        .manage(shared.clone())
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![engine_state, retry_engine])
+        .setup(move |app| {
             if cfg!(debug_assertions) {
-                app.handle().plugin(
-                    tauri_plugin_log::Builder::default()
-                        .level(log::LevelFilter::Info)
-                        .build(),
-                )?;
+                app.handle().plugin(tauri_plugin_log::Builder::default().level(log::LevelFilter::Info).build())?;
             }
-            app.manage(Engine(Mutex::new(start_engine())));
+            let handle = app.handle().clone();
+            if let Ok(mut s) = shared.state.lock() {
+                s.packaged = packaged_paths(&handle).is_some();
+            }
+            boot(handle, shared.clone());
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -109,8 +284,8 @@ pub fn run() {
 
     app.run(|handle, event| {
         if let RunEvent::Exit = event {
-            if let Some(engine) = handle.try_state::<Engine>() {
-                let child = engine.0.lock().ok().and_then(|mut c| c.take());
+            if let Some(shared) = handle.try_state::<SharedState>() {
+                let child = shared.child.lock().ok().and_then(|mut c| c.take());
                 stop_engine(child);
             }
         }

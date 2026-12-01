@@ -61,7 +61,11 @@ Fallback plan: if the abliterated model hallucinates more, compare against offic
       AI theme suggestions
 - [x] Exports: transcript → Word / SRT, summary → Word, conversation → Word (with sources), coding report → Word + CSV
 - [x] Collapsible sidebar (Ctrl+B) and conversation list
-- [ ] Next: packaging the engine (PyInstaller), first-run model download screen
+- [x] Standalone installer: engine source + uv.exe + pyannote (CC-BY-4.0) bundled; first launch installs a private
+      Python runtime (uv sync, shared uv cache) into %LOCALAPPDATA%\PhD Assistant; setup screen downloads models,
+      llama.cpp, ffmpeg, Docling models (resumable downloads, mirror fallback) or imports them from a folder
+      (hard links, optional project import, Browse… picker); engine crash/timeout shown with Retry
+- [x] Scrolling fixed (setup screen) + thin themed scrollbars everywhere
 
 Run in dev (browser): `powershell -ExecutionPolicy Bypass -File dev.ps1` → http://localhost:5173
 Run desktop (dev):    `cd app; npm run desktop`

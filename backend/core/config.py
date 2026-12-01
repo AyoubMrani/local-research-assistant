@@ -10,9 +10,19 @@ os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
 os.environ.setdefault("DO_NOT_TRACK", "1")
 
 ROOT = Path(__file__).resolve().parents[2]
-MODELS = ROOT / "models"
-BIN = ROOT / "bin"
-DATA = ROOT / "data"
+# Where models, binaries and user data live. The installed app sets PHD_HOME to
+# %LOCALAPPDATA%\PhD Assistant; in development everything stays in the repository.
+HOME = Path(os.environ["PHD_HOME"]) if os.environ.get("PHD_HOME") else ROOT
+PACKAGED = bool(os.environ.get("PHD_HOME"))
+MODELS = HOME / "models"
+BIN = HOME / "bin"
+DATA = HOME / "data"
+DOCLING_MODELS = MODELS / "docling"
+
+
+def ffmpeg_exe() -> str:
+    bundled = BIN / "ffmpeg" / "ffmpeg.exe"
+    return str(bundled) if bundled.exists() else "ffmpeg"
 
 MODEL_PATHS = {
     "whisper": MODELS / "whisper",

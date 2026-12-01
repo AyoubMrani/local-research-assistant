@@ -28,3 +28,24 @@ def chat_stream(messages: list[dict], think: bool = False, temperature: float | 
 
 def chat(messages: list[dict], **kw) -> str:
     return "".join(chat_stream(messages, **kw))
+
+
+def chat_json(messages: list[dict], max_tokens: int = 400) -> dict:
+    """Non-streaming call constrained to a JSON object (llama-server turns this into a grammar)."""
+    import json
+
+    r = _client.chat.completions.create(
+        model="local",
+        messages=messages,
+        temperature=0.2,
+        top_p=0.8,
+        max_tokens=max_tokens,
+        response_format={"type": "json_object"},
+        extra_body={"chat_template_kwargs": {"enable_thinking": False}, "top_k": 20},
+    )
+    text = r.choices[0].message.content or "{}"
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        a, b = text.find("{"), text.rfind("}")
+        return json.loads(text[a:b + 1]) if a >= 0 and b > a else {}

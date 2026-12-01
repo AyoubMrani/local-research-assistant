@@ -14,7 +14,9 @@ from core.gpu import setup_cuda_dlls
 from . import events, storage
 from .db import Project, Source, session
 
-gpu_lock = threading.RLock()
+# A plain Lock (not RLock): the chat stream may resume on a different worker thread than the
+# one that acquired it, and only Lock can be released from another thread.
+gpu_lock = threading.Lock()
 _q: "queue.Queue[tuple[str, str]]" = queue.Queue()
 _current: dict = {"source_id": None}
 

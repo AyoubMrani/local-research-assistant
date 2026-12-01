@@ -54,7 +54,21 @@ class Message(SQLModel, table=True):
     role: str                      # "user" | "assistant"
     content: str
     sources_json: str = "[]"
+    checks_json: str = "{}"        # citation verification results
     created_at: float = Field(default_factory=time.time)
+
+
+class Memory(SQLModel, table=True):
+    id: str = Field(default_factory=new_id, primary_key=True)
+    project_id: str = Field(index=True)
+    text: str
+    kind: str = "fact"             # fact | preference | decision
+    pinned: bool = False           # pinned = always given to the assistant
+    origin: str = "auto"           # auto (learned from a chat) | user (added by hand)
+    conversation_id: str = ""
+    vector_json: str = "[]"
+    created_at: float = Field(default_factory=time.time)
+    updated_at: float = Field(default_factory=time.time)
 
 
 DATA.mkdir(parents=True, exist_ok=True)
@@ -75,6 +89,8 @@ def _migrate() -> None:
         if "conversation_id" not in cols:
             con.execute(text("ALTER TABLE message ADD COLUMN conversation_id VARCHAR NOT NULL DEFAULT ''"))
             con.execute(text("CREATE INDEX IF NOT EXISTS ix_message_conversation_id ON message (conversation_id)"))
+        if "checks_json" not in cols:
+            con.execute(text("ALTER TABLE message ADD COLUMN checks_json VARCHAR NOT NULL DEFAULT '{}'"))
         # Older chats had no conversation: gather them into one per project.
         orphans = con.execute(text(
             "SELECT project_id, MIN(created_at), MAX(created_at) FROM message "

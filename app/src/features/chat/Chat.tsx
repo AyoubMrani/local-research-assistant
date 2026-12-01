@@ -1,11 +1,11 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowUp, Brain, ChevronDown, FileText, Mic, Sparkles, Square } from "lucide-react";
+import { ArrowUp, Brain, ChevronDown, FileText, Mic, Search, ShieldAlert, ShieldCheck, Sparkles, Square } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { api, type Citation, type Conversation, type Message, streamChat } from "../../lib/api";
+import { api, type Checks, type Citation, type Conversation, type Message, streamChat } from "../../lib/api";
 import { fmtTime } from "../../lib/format";
 import { useNav } from "../../lib/store";
 import { Glass, spring } from "../../components/ui";
@@ -18,7 +18,16 @@ const SUGGESTIONS = [
   "Find quotes about consent",
 ];
 
-type Pending = { cid: string; question: string; status: string; answer: string; sources: Citation[] };
+type Pending = {
+  cid: string;
+  question: string;
+  status: string;
+  answer: string;
+  sources: Citation[];
+  checks?: Checks;
+  query?: string;
+  memoryUsed?: string[];
+};
 
 export function Chat({ projectId }: { projectId: string }) {
   const qc = useQueryClient();
@@ -89,6 +98,9 @@ export function Chat({ projectId }: { projectId: string }) {
           status: (status) => setPending((p = { ...p, status })),
           sources: (sources) => setPending((p = { ...p, sources, status: "Writing…" })),
           token: (t) => setPending((p = { ...p, answer: p.answer + t })),
+          query: (query) => setPending((p = { ...p, query })),
+          memoryUsed: (memoryUsed) => setPending((p = { ...p, memoryUsed })),
+          checks: ({ content, ...checks }) => setPending((p = { ...p, answer: content, checks, status: "" })),
           title: (title) =>
             qc.setQueryData<Conversation[]>(["conversations", projectId], (old) =>
               old?.map((c) => (c.id === id ? { ...c, title } : c)),
@@ -124,9 +136,11 @@ export function Chat({ projectId }: { projectId: string }) {
             <>
               <UserBubble text={shown.question} />
               <Answer
-                m={{ id: "pending", role: "assistant", content: shown.answer, sources: shown.sources, created_at: 0 }}
-                status={shown.answer ? undefined : shown.status}
-                streaming
+                m={{ id: "pending", role: "assistant", content: shown.answer, sources: shown.sources, checks: shown.checks, created_at: 0 }}
+                status={shown.answer && shown.status !== "Checking citations…" ? undefined : shown.status}
+                query={shown.query}
+                memoryUsed={shown.memoryUsed}
+                streaming={!shown.checks}
               />
             </>
           )}
@@ -228,10 +242,27 @@ function withCitationLinks(md: string): string {
   );
 }
 
-function Answer({ m, status, streaming }: { m: Message; status?: string; streaming?: boolean }) {
+function Answer({
+  m,
+  status,
+  streaming,
+  query: liveQuery,
+  memoryUsed: liveMemory,
+}: {
+  m: Message;
+  status?: string;
+  streaming?: boolean;
+  query?: string;
+  memoryUsed?: string[];
+}) {
   const openSource = useNav((s) => s.openSource);
   const [showSources, setShowSources] = useState(false);
   const byN = new Map(m.sources.map((s) => [s.n, s]));
+  const checks = m.checks && "total" in m.checks ? (m.checks as Checks) : undefined;
+  const weak = new Set(checks?.weak ?? []);
+  // Live values while streaming; saved values (from the message) after a reload.
+  const query = liveQuery ?? checks?.query ?? undefined;
+  const memoryUsed = liveMemory ?? checks?.memory_used;
   const open = (c: Citation) => openSource(c.source_id, c.kind === "interview" ? { t: c.start } : { page: c.page });
 
   return (
@@ -240,6 +271,23 @@ function Answer({ m, status, streaming }: { m: Message; status?: string; streami
         <Sparkles size={15} />
       </div>
       <div className="min-w-0 flex-1">
+        {(query || (memoryUsed && memoryUsed.length > 0)) && (
+          <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+            {query && (
+              <span className="flex items-center gap-1 rounded-full bg-[var(--hover)] px-2.5 py-0.5 text-[0.74rem] text-muted" title="Your follow-up was turned into this search">
+                <Search size={11} /> Searched: “{query}”
+              </span>
+            )}
+            {memoryUsed && memoryUsed.length > 0 && (
+              <span
+                className="flex items-center gap-1 rounded-full bg-[color-mix(in_oklab,var(--accent)_12%,transparent)] px-2.5 py-0.5 text-[0.74rem] text-accent"
+                title={memoryUsed.map((x) => "• " + x).join("\n")}
+              >
+                <Brain size={11} /> Used {memoryUsed.length} memor{memoryUsed.length > 1 ? "ies" : "y"}
+              </span>
+            )}
+          </div>
+        )}
         {status && <div className="shimmer py-1 text-[0.95rem] font-medium">{status}</div>}
         {m.content && (
           <div className="prose-chat">
@@ -249,7 +297,7 @@ function Answer({ m, status, streaming }: { m: Message; status?: string; streami
                 a: ({ href, children }) => {
                   const n = href?.startsWith("#cite-") ? Number(href.slice(6)) : NaN;
                   const c = byN.get(n);
-                  if (!Number.isNaN(n)) return <CitePill n={n} c={c} onOpen={open} />;
+                  if (!Number.isNaN(n)) return <CitePill n={n} c={c} weak={weak.has(n)} onOpen={open} />;
                   return <a href={href} target="_blank" rel="noreferrer" className="text-accent underline">{children}</a>;
                 },
               }}
@@ -260,10 +308,13 @@ function Answer({ m, status, streaming }: { m: Message; status?: string; streami
         )}
         {m.sources.length > 0 && !streaming && (
           <div className="mt-2">
-            <button onClick={() => setShowSources(!showSources)} className="flex items-center gap-1 text-[0.8rem] font-medium text-faint hover:text-fg">
-              <ChevronDown size={14} className={clsx("transition-transform", showSources && "rotate-180")} />
-              {m.sources.length} sources
-            </button>
+            <div className="flex items-center gap-3">
+              <button onClick={() => setShowSources(!showSources)} className="flex items-center gap-1 text-[0.8rem] font-medium text-faint hover:text-fg">
+                <ChevronDown size={14} className={clsx("transition-transform", showSources && "rotate-180")} />
+                {m.sources.length} sources
+              </button>
+              {checks && checks.total > 0 && <CheckBadge checks={checks} />}
+            </div>
             <AnimatePresence>
               {showSources && (
                 <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
@@ -294,13 +345,41 @@ function Answer({ m, status, streaming }: { m: Message; status?: string; streami
 
 const label = (c: Citation) => (c.kind === "interview" && c.start >= 0 ? fmtTime(c.start) : c.page > 0 ? `p.${c.page}` : "");
 
-function CitePill({ n, c, onOpen }: { n: number; c?: Citation; onOpen: (c: Citation) => void }): ReactNode {
+function CheckBadge({ checks }: { checks: Checks }) {
+  const allOk = checks.weak.length === 0;
+  const lines = checks.checks.filter((c) => !c.ok).map((c) => `• [${c.n}] ${c.claim}`);
+  return (
+    <span
+      className={clsx(
+        "flex items-center gap-1 rounded-full px-2 py-0.5 text-[0.74rem] font-medium",
+        allOk ? "bg-[#30d158]/12 text-[#30d158]" : "bg-[#ff9f0a]/14 text-[#ff9f0a]",
+      )}
+      title={
+        allOk
+          ? "Every cited sentence was checked against its source passage."
+          : `These sentences are only weakly supported by the source they cite — check them:\n${lines.join("\n")}`
+      }
+    >
+      {allOk ? <ShieldCheck size={12} /> : <ShieldAlert size={12} />}
+      {allOk
+        ? `${checks.verified}/${checks.total} citations checked`
+        : `${checks.total - checks.verified} weak citation${checks.total - checks.verified > 1 ? "s" : ""}`}
+    </span>
+  );
+}
+
+function CitePill({ n, c, weak, onOpen }: { n: number; c?: Citation; weak?: boolean; onOpen: (c: Citation) => void }): ReactNode {
   if (!c) return <sup className="text-faint">[{n}]</sup>;
   return (
     <button
       onClick={() => onOpen(c)}
-      title={`${c.title} ${label(c)}\n\n${c.text.slice(0, 240)}`}
-      className="press mx-0.5 inline-flex translate-y-[-1px] items-center gap-1 rounded-full bg-[color-mix(in_oklab,var(--accent)_14%,transparent)] px-1.5 py-[1px] align-middle text-[0.72rem] font-semibold text-accent hover:bg-[color-mix(in_oklab,var(--accent)_24%,transparent)]"
+      title={`${weak ? "⚠ Weak support: the source may not say this. Check it.\n\n" : ""}${c.title} ${label(c)}\n\n${c.text.slice(0, 240)}`}
+      className={clsx(
+        "press mx-0.5 inline-flex translate-y-[-1px] items-center gap-1 rounded-full px-1.5 py-[1px] align-middle text-[0.72rem] font-semibold",
+        weak
+          ? "bg-[#ff9f0a]/14 text-[#ff9f0a] outline-1 outline-dashed outline-[#ff9f0a]/60 hover:bg-[#ff9f0a]/24"
+          : "bg-[color-mix(in_oklab,var(--accent)_14%,transparent)] text-accent hover:bg-[color-mix(in_oklab,var(--accent)_24%,transparent)]",
+      )}
     >
       {c.kind === "interview" ? <Mic size={10} /> : <FileText size={10} />}
       {label(c) || n}

@@ -9,6 +9,7 @@ import { Home } from "./features/home/Home";
 import { NewProjectModal } from "./features/home/NewProjectModal";
 import { ProjectView } from "./features/project/ProjectView";
 import { SettingsModal } from "./features/settings/Settings";
+import { Toaster } from "./components/Toaster";
 import { api } from "./lib/api";
 import { isDesktop } from "./lib/env";
 import { useLiveEvents } from "./lib/events";
@@ -97,6 +98,7 @@ function Workspace() {
       </main>
       <NewProjectModal open={newOpen} onClose={() => setNewOpen(false)} />
       <SettingsModal />
+      <Toaster />
     </>
   );
 }

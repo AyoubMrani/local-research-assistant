@@ -72,12 +72,34 @@ export type Conversation = {
   messages: number;
 };
 
+export type Checks = {
+  checks: { n: number; claim: string; score: number; ok: boolean }[];
+  weak: number[];
+  verified: number;
+  total: number;
+  query?: string | null;       // rewritten search query (follow-ups)
+  memory_used?: string[];      // memories given to the assistant
+};
+
 export type Message = {
   id: string;
   role: "user" | "assistant";
   content: string;
   sources: Citation[];
+  checks?: Checks | Record<string, never>;
   created_at: number;
+};
+
+export type MemoryItem = {
+  id: string;
+  project_id: string;
+  text: string;
+  kind: "fact" | "preference" | "decision";
+  pinned: boolean;
+  origin: "auto" | "user";
+  conversation_id: string;
+  created_at: number;
+  updated_at: number;
 };
 
 export type Status = { llm: "stopped" | "starting" | "ready"; warm: boolean; busy: boolean; vram_mb: number };
@@ -130,6 +152,13 @@ export const api = {
   renameConversation: (cid: string, title: string) => req<Conversation>(`/api/conversations/${cid}`, json("PATCH", { title })),
   deleteConversation: (cid: string) => req(`/api/conversations/${cid}`, { method: "DELETE" }),
   messages: (cid: string) => req<Message[]>(`/api/conversations/${cid}/messages`),
+
+  memories: (pid: string) => req<MemoryItem[]>(`/api/projects/${pid}/memories`),
+  addMemory: (pid: string, b: { text: string; kind: MemoryItem["kind"]; pinned?: boolean }) =>
+    req<MemoryItem>(`/api/projects/${pid}/memories`, json("POST", b)),
+  updateMemory: (id: string, b: Partial<Pick<MemoryItem, "text" | "kind" | "pinned">>) =>
+    req<MemoryItem>(`/api/memories/${id}`, json("PATCH", b)),
+  deleteMemory: (id: string) => req(`/api/memories/${id}`, { method: "DELETE" }),
 };
 
 /** POST /chat and parse the Server-Sent-Events stream. */
@@ -141,6 +170,9 @@ export async function streamChat(
     sources?: (s: Citation[]) => void;
     token?: (t: string) => void;
     title?: (t: string) => void;
+    query?: (q: string) => void;
+    memoryUsed?: (items: string[]) => void;
+    checks?: (c: Checks & { content: string }) => void;
     done?: () => void;
   },
   signal?: AbortSignal,
@@ -170,6 +202,9 @@ export async function streamChat(
       else if (event === "sources") on.sources?.(d);
       else if (event === "token") on.token?.(d.t);
       else if (event === "title") on.title?.(d.title);
+      else if (event === "query") on.query?.(d.query);
+      else if (event === "memory_used") on.memoryUsed?.(d.items);
+      else if (event === "checks") on.checks?.(d);
       else if (event === "done") on.done?.();
     }
   }

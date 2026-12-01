@@ -52,7 +52,9 @@ Fallback plan: if the abliterated model hallucinates more, compare against offic
 - [x] UI (browser, Vite on :5173): home, library w/ live progress, transcript player, chat w/ citations, settings
 - [x] Tauri desktop shell: Mica window, custom title bar, engine auto start/stop, splash, icon, NSIS installer
 - [x] Multiple conversations per project (auto titles, rename, delete; old chats migrated)
-- [ ] Phase 2: memory · query rewriting · citation validation
+- [x] Phase 2: long-term memory (auto-learned + Memory tab), follow-up query rewriting, citation verification
+      (window-based reranker check, threshold 0.08), retrieval eval: 14/14 hit@8, MRR 0.88 (`tests/eval_retrieval.py`)
+- [ ] Next: map-reduce summaries of whole interviews, qualitative coding, exports
 
 Run in dev (browser): `powershell -ExecutionPolicy Bypass -File dev.ps1` → http://localhost:5173
 Run desktop (dev):    `cd app; npm run desktop`

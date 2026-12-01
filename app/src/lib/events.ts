@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Source, Status } from "./api";
 import { API_BASE } from "./env";
-import { useNav } from "./store";
+import { useNav, useToasts } from "./store";
 
 /** Subscribe to backend Server-Sent Events and keep the query cache live. */
 export function useLiveEvents() {
@@ -28,6 +28,12 @@ export function useLiveEvents() {
         qc.invalidateQueries({ queryKey: ["projects"] });
         qc.invalidateQueries({ queryKey: ["transcript", src.id] });
       }
+    });
+
+    es.addEventListener("memory", (e) => {
+      const d = JSON.parse((e as MessageEvent).data) as { project_id: string; items: { text: string }[] };
+      qc.invalidateQueries({ queryKey: ["memories", d.project_id] });
+      for (const m of d.items) useToasts.getState().push({ icon: "memory", title: "Remembered", text: m.text });
     });
 
     es.addEventListener("source_deleted", (e) => {

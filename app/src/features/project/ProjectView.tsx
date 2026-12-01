@@ -1,11 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
-import { FolderOpen, MessageCircle } from "lucide-react";
+import { Brain, FolderOpen, MessageCircle } from "lucide-react";
 import { api } from "../../lib/api";
 import { ACCENTS, type Accent, useNav } from "../../lib/store";
 import { Segmented, spring } from "../../components/ui";
 import { Chat } from "../chat/Chat";
 import { Library } from "../library/Library";
+import { MemoryView } from "../memory/MemoryView";
 import { SourceViewer } from "../viewer/SourceViewer";
 
 export function ProjectView({ projectId }: { projectId: string }) {
@@ -29,6 +30,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
           options={[
             { value: "library", label: <><FolderOpen size={15} /> Library</> },
             { value: "chat", label: <><MessageCircle size={15} /> Assistant</> },
+            { value: "memory", label: <><Brain size={15} /> Memory</> },
           ]}
         />
       </header>
@@ -47,8 +49,10 @@ export function ProjectView({ projectId }: { projectId: string }) {
             >
               {tab === "library" ? (
                 open ? <SourceViewer key={open.id} at={open} onClose={closeSource} /> : <Library projectId={projectId} />
-              ) : (
+              ) : tab === "chat" ? (
                 <Chat projectId={projectId} />
+              ) : (
+                <MemoryView projectId={projectId} />
               )}
             </motion.div>
           </AnimatePresence>

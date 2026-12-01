@@ -373,7 +373,8 @@ def list_messages(cid: str):
     with session() as s:
         ms = s.exec(select(Message).where(Message.conversation_id == cid)
                     .order_by(Message.created_at)).all()
-    return [{**m.model_dump(), "sources": json.loads(m.sources_json)} for m in ms]
+    return [{**m.model_dump(), "sources": json.loads(m.sources_json),
+             "checks": json.loads(m.checks_json or "{}")} for m in ms]
 
 
 def _source_payload(i: int, c: dict) -> dict:
@@ -406,7 +407,10 @@ def _make_title(question: str) -> str:
 @app.post("/api/conversations/{cid}/chat")
 def chat(cid: str, body: ChatIn):
     from llm.client import chat_stream
+    from rag import memory
     from rag.answer import build_messages, retrieve
+    from rag.rewrite import standalone_query
+    from rag.verify import verify
 
     conv = _get_conv(cid)
     pid = conv.project_id
@@ -428,22 +432,40 @@ def chat(cid: str, body: ChatIn):
             if STATE["llm"] != "ready":
                 yield sse("status", {"text": "Starting the local model…"})
             _ensure_llm()
+            search_q = body.question
+            if hist:
+                yield sse("status", {"text": "Understanding your follow-up…"})
+                search_q = standalone_query(body.question, hist)
+                if search_q != body.question:
+                    yield sse("query", {"query": search_q})
             yield sse("status", {"text": "Searching your sources…"})
             where = None
             if body.source_ids:
                 ids = ",".join(f"'{x}'" for x in body.source_ids if x.isalnum())
                 where = f"source_id IN ({ids})"
-            found = retrieve(pid, body.question, where=where)
+            found = retrieve(pid, search_q, where=where)
+            remembered = memory.relevant(pid, search_q)
             sources = [_source_payload(i, c) for i, c in enumerate(found, start=1)]
             yield sse("sources", sources)
+            if remembered:
+                yield sse("memory_used", {"items": remembered})
             answer = ""
-            for tok in chat_stream(build_messages(body.question, found, history=hist), think=body.think):
+            for tok in chat_stream(build_messages(body.question, found, memory=remembered, history=hist),
+                                   think=body.think):
                 answer += tok
                 yield sse("token", {"t": tok})
+            yield sse("status", {"text": "Checking citations…"})
+            answer, checks = verify(answer, found)
+            yield sse("checks", {**checks, "content": answer})
             title = _make_title(body.question) if first_message and conv.title in ("New chat", "") else None
         with session() as s:
             m = Message(project_id=pid, conversation_id=cid, role="assistant", content=answer,
-                        sources_json=json.dumps(sources, ensure_ascii=False))
+                        sources_json=json.dumps(sources, ensure_ascii=False),
+                        checks_json=json.dumps({
+                            **checks,
+                            "query": search_q if search_q != body.question else None,
+                            "memory_used": remembered,
+                        }, ensure_ascii=False))
             s.add(m)
             c = s.get(Conversation, cid)
             if c:
@@ -455,6 +477,63 @@ def chat(cid: str, body: ChatIn):
         if title:
             yield sse("title", {"title": title})
         yield sse("done", {"id": m.id})
+        # Learn from this exchange in the background (doesn't delay the answer).
+        threading.Thread(target=_learn, args=(pid, cid, body.question, answer), daemon=True).start()
 
     return StreamingResponse(gen(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+def _learn(pid: str, cid: str, question: str, answer: str) -> None:
+    from rag import memory
+    try:
+        with jobs.gpu_lock:
+            new = memory.extract(pid, cid, question, answer)
+        if new:
+            events.publish("memory", {"project_id": pid, "items": [_mem_payload(m) for m in new]})
+    except Exception as e:
+        print("memory extraction failed:", e)
+
+
+# ------------------------------------------------------------------ memory
+def _mem_payload(m) -> dict:
+    d = m.model_dump()
+    d.pop("vector_json", None)
+    return d
+
+
+class MemoryIn(BaseModel):
+    text: str
+    kind: str = "fact"
+    pinned: bool = False
+
+
+@app.get("/api/projects/{pid}/memories")
+def list_memories(pid: str):
+    from rag import memory
+    return [_mem_payload(m) for m in memory.list_memories(pid)]
+
+
+@app.post("/api/projects/{pid}/memories")
+def add_memory(pid: str, body: MemoryIn):
+    from rag import memory
+    m = memory.add(pid, body.text, body.kind, body.pinned, origin="user")
+    if not m:
+        raise HTTPException(409, "Already remembered")
+    return _mem_payload(m)
+
+
+@app.patch("/api/memories/{mid}")
+def update_memory(mid: str, body: dict):
+    from rag import memory
+    m = memory.update(mid, text=body.get("text"), kind=body.get("kind"), pinned=body.get("pinned"))
+    if not m:
+        raise HTTPException(404)
+    return _mem_payload(m)
+
+
+@app.delete("/api/memories/{mid}")
+def delete_memory(mid: str):
+    from rag import memory
+    memory.delete(mid)
+    return {"ok": True}

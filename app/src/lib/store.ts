@@ -63,7 +63,7 @@ export type OpenSource = { id: string; t?: number; page?: number; key: number };
 
 type Nav = {
   projectId: string | null;
-  tab: "library" | "chat";
+  tab: "library" | "chat" | "memory";
   open: OpenSource | null;        // source viewer
   conversationId: string | null;  // selected chat in the Assistant tab
   settingsOpen: boolean;
@@ -85,8 +85,8 @@ function readHash(): Pick<Nav, "projectId" | "tab" | "open" | "conversationId"> 
   const chat = tab === "chat";
   return {
     projectId: id,
-    tab: chat ? "chat" : "library",
-    open: !chat && extra ? { id: extra, key: Date.now() } : null,
+    tab: chat ? "chat" : tab === "memory" ? "memory" : "library",
+    open: tab === "library" && extra ? { id: extra, key: Date.now() } : null,
     conversationId: chat && extra ? extra : null,
   };
 }
@@ -114,3 +114,18 @@ useNav.subscribe((s, prev) => {
   if (window.location.hash !== hash) history.replaceState(null, "", hash);
 });
 window.addEventListener("hashchange", () => useNav.setState(readHash()));
+
+/* ------------------------------------------------------------------ toasts */
+export type Toast = { id: number; title: string; text?: string; icon?: "memory" | "info" };
+
+export const useToasts = create<{ toasts: Toast[]; push: (t: Omit<Toast, "id">) => void; dismiss: (id: number) => void }>()(
+  (set, get) => ({
+    toasts: [],
+    push: (t) => {
+      const id = Date.now() + Math.random();
+      set({ toasts: [...get().toasts, { ...t, id }].slice(-4) });
+      setTimeout(() => get().dismiss(id), 6000);
+    },
+    dismiss: (id) => set({ toasts: get().toasts.filter((x) => x.id !== id) }),
+  }),
+);

@@ -46,7 +46,8 @@ def build_messages(question: str, sources: list[dict], memory: list[str] | None 
                    history: list[dict] | None = None) -> list[dict]:
     blocks = [f"[{i}] ({cite_label(c)})\n{c['text']}" for i, c in enumerate(sources, start=1)]
     context = "\n\n".join(blocks) if blocks else "(no sources found)"
-    mem = ("Things you know about this project:\n- " + "\n- ".join(memory) + "\n\n") if memory else ""
+    mem = ("Project memory (learned in earlier conversations; follow the preferences, use the facts as "
+           "background, but never cite them as numbered sources):\n- " + "\n- ".join(memory) + "\n\n") if memory else ""
     user = f"{mem}Sources:\n{context}\n\nQuestion: {question}"
     return [{"role": "system", "content": SYSTEM_PROMPT}, *(history or []),
             {"role": "user", "content": user}]

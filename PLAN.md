@@ -1,0 +1,48 @@
+# PHD Assistant — Build Plan
+
+Local, private research assistant: projects → interviews (audio/video → speakers + emotions + text) + articles → RAG chat with citations and long-term memory. Glass / futuristic Apple-style UI.
+
+## Hardware target
+Acer · RTX 5070 Laptop 8 GB · 32 GB DDR5 · Windows 11. Must stay smooth with Chrome open.
+Rule: **one big model on the GPU at a time** (LLM is paused during audio processing).
+
+## Models (in `models/`, downloaded by `scripts/download_models.py`)
+| Role | Repo | Where |
+|---|---|---|
+| LLM | `mradermacher/Huihui-Qwen3.5-9B-abliterated-i1-GGUF` (i1-Q4_K_M, 5.6 GB) | GPU, llama-server |
+| ASR | `deepdml/faster-whisper-large-v3-turbo-ct2` | GPU |
+| Diarization | `pyannote/speaker-diarization-community-1` | GPU |
+| Emotion | `emotion2vec/emotion2vec_plus_large` | GPU |
+| Audio events | `FunAudioLLM/SenseVoiceSmall` | GPU/CPU |
+| Embeddings | `Qwen/Qwen3-Embedding-0.6B` | CPU |
+| Reranker | `BAAI/bge-reranker-v2-m3` | CPU |
+
+LLM runtime: llama.cpp `llama-server` (CUDA 13.5 build, in `bin/llama/`), OpenAI-compatible API on `127.0.0.1:8080`.
+Fallback plan: if the abliterated model hallucinates more, compare against official Qwen3.5-9B on `tests/eval.json`.
+
+## Stack
+- Desktop: Tauri 2 (Mica window effect) + React 19 + Vite + TS + Tailwind v4 + shadcn/ui + Motion
+- Backend: Python 3.11 (uv) + FastAPI + SQLite (SQLModel) + LanceDB
+- Audio: faster-whisper (word timestamps) + pyannote 4 + emotion2vec+ + librosa prosody + SenseVoice events
+- Docs: Docling (PyMuPDF fallback)
+
+## Design system — "Glass"
+- Layers: native Mica + animated mesh gradient → glass panels (`backdrop-filter: blur(24px) saturate(180%)`) → floating controls
+- Tokens: `--glass-bg`, `--glass-border`, `--glass-highlight`, `--glass-shadow`, `--glass-intensity`, radii 22/14/pill
+- Font: Inter / Geist. Spring motion (stiffness 300, damping 30).
+- Settings → Appearance: Light/Dark/Auto, accent color, **glass intensity slider**, **background calm↔vivid slider**, text size slider, Reduce transparency, Reduce motion.
+- Speaker colors + tinted emotion chips. Blur only on 3–5 big panels.
+
+## Roadmap (each phase has a "done when")
+0. **Prototypes** — transcription+speakers+emotion, Docling, minimal RAG. *Done when:* 30-min interview < ~5 min, speakers mostly right, cited answers correct, smooth with Chrome open.
+1. **Backend core** — FastAPI, SQLite schema, LanceDB per project, job queue + WebSocket progress, GPU model manager.
+2. **RAG + memory** — hybrid search, rerank, citation prompt + validation, query rewriting, streaming, memory extraction, map-reduce summaries, eval set (≥85%).
+3. **Design system + shell** — Tauri, tokens, glass components, Appearance settings.
+4. **Features UI** — Home, Library, Transcript viewer (wavesurfer), Article viewer, Chat, Memory, Ctrl+K search.
+5. **Polish** — first-run model setup, empty/error states, shortcuts, perf.
+6. **Research features** — qualitative coding, theme matrix, exports (DOCX/SRT).
+7. **Packaging** — PyInstaller sidecar + Tauri installer.
+
+## Status
+- [x] Repo + structure, model download script, llama.cpp build
+- [ ] Phase 0 prototypes

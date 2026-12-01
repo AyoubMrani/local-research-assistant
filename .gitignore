@@ -1,0 +1,21 @@
+# Models & data (large / private)
+models/
+data/
+tests/samples/*
+!tests/samples/.gitkeep
+bin/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+
+# Node / Tauri
+node_modules/
+dist/
+app/src-tauri/target/
+
+# Secrets
+.env
+*.env

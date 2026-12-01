@@ -1,0 +1,44 @@
+[project]
+name = "phd-assistant-backend"
+version = "0.1.0"
+description = "Local RAG backend: transcription, diarization, emotion, documents, retrieval"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    # API
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "python-multipart>=0.0.9",
+    "sqlmodel>=0.0.22",
+    # Storage / retrieval
+    "lancedb>=0.17",
+    "pyarrow>=17",
+    "sentence-transformers>=3.3",
+    # LLM client (llama-server is OpenAI-compatible)
+    "openai>=1.50",
+    # Audio
+    "torch>=2.8",
+    "torchaudio>=2.8",
+    "faster-whisper>=1.2",
+    "pyannote.audio>=4.0",
+    "funasr>=1.2",
+    "librosa>=0.10",
+    "soundfile>=0.12",
+    # Documents
+    "docling>=2.10",
+    "pymupdf>=1.24",
+    # Utils
+    "huggingface_hub[hf_xet]>=0.26",
+    "rich>=13",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu128" }
+torchaudio = { index = "pytorch-cu128" }
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true

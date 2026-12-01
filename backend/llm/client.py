@@ -1,0 +1,30 @@
+"""OpenAI-compatible client for the local llama-server (swap engines by changing the URL)."""
+from collections.abc import Iterator
+
+from openai import OpenAI
+
+from core.config import LLM_HOST, LLM_PORT
+
+_client = OpenAI(base_url=f"http://{LLM_HOST}:{LLM_PORT}/v1", api_key="local")
+
+
+def chat_stream(messages: list[dict], think: bool = False, temperature: float | None = None,
+                max_tokens: int = 2048) -> Iterator[str]:
+    # Qwen recommended sampling: non-thinking 0.7/0.8, thinking 0.6/0.95
+    temp = temperature if temperature is not None else (0.6 if think else 0.7)
+    stream = _client.chat.completions.create(
+        model="local",
+        messages=messages,
+        stream=True,
+        temperature=temp,
+        top_p=0.95 if think else 0.8,
+        max_tokens=max_tokens,
+        extra_body={"chat_template_kwargs": {"enable_thinking": think}, "top_k": 20},
+    )
+    for chunk in stream:
+        if chunk.choices and chunk.choices[0].delta.content:
+            yield chunk.choices[0].delta.content
+
+
+def chat(messages: list[dict], **kw) -> str:
+    return "".join(chat_stream(messages, **kw))

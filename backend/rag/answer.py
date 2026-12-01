@@ -24,6 +24,8 @@ def fmt_time(sec: float) -> str:
 
 
 def cite_label(c: dict) -> str:
+    if c.get("is_summary"):
+        return c["source_title"]
     if c["source_type"] == "interview" and c.get("start", -1) >= 0:
         return f"{c['source_title']} · {fmt_time(c['start'])}"
     if c.get("page", -1) and c.get("page", -1) > 0:

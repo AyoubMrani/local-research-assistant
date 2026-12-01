@@ -54,7 +54,14 @@ Fallback plan: if the abliterated model hallucinates more, compare against offic
 - [x] Multiple conversations per project (auto titles, rename, delete; old chats migrated)
 - [x] Phase 2: long-term memory (auto-learned + Memory tab), follow-up query rewriting, citation verification
       (window-based reranker check, threshold 0.08), retrieval eval: 14/14 hit@8, MRR 0.88 (`tests/eval_retrieval.py`)
-- [ ] Next: map-reduce summaries of whole interviews, qualitative coding, exports
+- [x] Numbered citations with hover preview of the exact passage; click opens the cited moment (highlighted) or page (+ passage banner)
+- [x] Transcribe on demand ("stored" recordings) + whole-source summaries (map-reduce, clickable timestamps/pages);
+      the assistant routes "summarize X" / "transcribe X" requests to these tools itself
+- [x] Qualitative coding: select text → tag theme, highlights, Themes tab (participants × themes heatmap, excerpts, memos),
+      AI theme suggestions
+- [x] Exports: transcript → Word / SRT, summary → Word, conversation → Word (with sources), coding report → Word + CSV
+- [x] Collapsible sidebar (Ctrl+B) and conversation list
+- [ ] Next: packaging the engine (PyInstaller), first-run model download screen
 
 Run in dev (browser): `powershell -ExecutionPolicy Bypass -File dev.ps1` → http://localhost:5173
 Run desktop (dev):    `cd app; npm run desktop`

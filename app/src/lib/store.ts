@@ -22,6 +22,8 @@ export type Settings = {
   reduceTransparency: boolean;
   reduceMotion: boolean;
   windowGlass: boolean; // desktop only: see-through Windows 11 Mica window
+  sidebarCollapsed: boolean;
+  conversationsCollapsed: boolean;
 };
 
 const DEFAULTS: Settings = {
@@ -33,6 +35,8 @@ const DEFAULTS: Settings = {
   reduceTransparency: false,
   reduceMotion: false,
   windowGlass: true,
+  sidebarCollapsed: false,
+  conversationsCollapsed: false,
 };
 
 // localStorage can throw (private mode, blocked storage): fall back to memory.
@@ -59,11 +63,14 @@ export const useSettings = create<Settings & { set: (p: Partial<Settings>) => vo
   ),
 );
 
-export type OpenSource = { id: string; t?: number; page?: number; key: number };
+/** What to show when opening a source: a moment (t…end) in an interview, a page of a document,
+ *  the exact passage that was cited, and which view (transcript / summary). */
+export type OpenAt = { t?: number; end?: number; page?: number; quote?: string; view?: "main" | "summary" };
+export type OpenSource = OpenAt & { id: string; key: number };
 
 type Nav = {
   projectId: string | null;
-  tab: "library" | "chat" | "memory";
+  tab: "library" | "chat" | "coding" | "memory";
   open: OpenSource | null;        // source viewer
   conversationId: string | null;  // selected chat in the Assistant tab
   settingsOpen: boolean;
@@ -71,7 +78,7 @@ type Nav = {
   goHome: () => void;
   openProject: (id: string, tab?: Nav["tab"]) => void;
   setTab: (t: Nav["tab"]) => void;
-  openSource: (id: string, at?: { t?: number; page?: number }) => void;
+  openSource: (id: string, at?: OpenAt) => void;
   closeSource: () => void;
   openConversation: (id: string | null) => void;
   setSettingsOpen: (v: boolean) => void;
@@ -85,7 +92,7 @@ function readHash(): Pick<Nav, "projectId" | "tab" | "open" | "conversationId"> 
   const chat = tab === "chat";
   return {
     projectId: id,
-    tab: chat ? "chat" : tab === "memory" ? "memory" : "library",
+    tab: chat ? "chat" : tab === "memory" ? "memory" : tab === "coding" ? "coding" : "library",
     open: tab === "library" && extra ? { id: extra, key: Date.now() } : null,
     conversationId: chat && extra ? extra : null,
   };
@@ -116,7 +123,13 @@ useNav.subscribe((s, prev) => {
 window.addEventListener("hashchange", () => useNav.setState(readHash()));
 
 /* ------------------------------------------------------------------ toasts */
-export type Toast = { id: number; title: string; text?: string; icon?: "memory" | "info" };
+export type Toast = {
+  id: number;
+  title: string;
+  text?: string;
+  icon?: "memory" | "info" | "file" | "error";
+  action?: { label: string; run: () => void };
+};
 
 export const useToasts = create<{ toasts: Toast[]; push: (t: Omit<Toast, "id">) => void; dismiss: (id: number) => void }>()(
   (set, get) => ({

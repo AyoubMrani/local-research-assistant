@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
-import { Brain, FolderOpen, MessageCircle } from "lucide-react";
+import { Brain, FolderOpen, MessageCircle, Tags } from "lucide-react";
 import { api } from "../../lib/api";
 import { ACCENTS, type Accent, useNav } from "../../lib/store";
 import { Segmented, spring } from "../../components/ui";
 import { Chat } from "../chat/Chat";
+import { CodingView } from "../coding/CodingView";
 import { Library } from "../library/Library";
 import { MemoryView } from "../memory/MemoryView";
 import { SourceViewer } from "../viewer/SourceViewer";
@@ -30,6 +31,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
           options={[
             { value: "library", label: <><FolderOpen size={15} /> Library</> },
             { value: "chat", label: <><MessageCircle size={15} /> Assistant</> },
+            { value: "coding", label: <><Tags size={15} /> Themes</> },
             { value: "memory", label: <><Brain size={15} /> Memory</> },
           ]}
         />
@@ -48,9 +50,11 @@ export function ProjectView({ projectId }: { projectId: string }) {
               className="h-full"
             >
               {tab === "library" ? (
-                open ? <SourceViewer key={open.id} at={open} onClose={closeSource} /> : <Library projectId={projectId} />
+                open ? <SourceViewer key={open.id} at={open} onClose={closeSource} projectId={projectId} /> : <Library projectId={projectId} />
               ) : tab === "chat" ? (
                 <Chat projectId={projectId} />
+              ) : tab === "coding" ? (
+                <CodingView projectId={projectId} />
               ) : (
                 <MemoryView projectId={projectId} />
               )}
@@ -68,7 +72,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
               transition={spring}
               className="min-w-0 shrink-0"
             >
-              <SourceViewer key={open.id} at={open} onClose={closeSource} compact />
+              <SourceViewer key={open.id} at={open} onClose={closeSource} projectId={projectId} compact />
             </motion.div>
           )}
         </AnimatePresence>

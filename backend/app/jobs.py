@@ -125,6 +125,10 @@ def _worker() -> None:
             continue
         _current["source_id"] = sid
         try:
+            if action == "summarize":
+                with gpu_lock:
+                    run_summary(src)
+                continue
             with gpu_lock:
                 if action == "reindex":
                     _reindex_interview(src)
@@ -136,14 +140,42 @@ def _worker() -> None:
                         _process_article(src)
                     _update(src, status="ready", stage="", progress=1.0)
                     _touch_project(src.project_id)
+            if action == "process" and src.want_summary:
+                enqueue(src.id, "summarize")
         except Exception as e:  # keep the worker alive
             traceback.print_exc()
-            _update(src, status="error", error=f"{type(e).__name__}: {e}"[:500])
+            if action == "summarize":
+                _update(src, summary_status="error", error=f"Summary failed: {e}"[:500])
+            else:
+                _update(src, status="error", error=f"{type(e).__name__}: {e}"[:500])
         finally:
             _current["source_id"] = None
             if _q.empty():
                 from rag.models import unload_bulk_embedder
                 unload_bulk_embedder()
+
+
+def run_summary(src: Source, on_progress=None) -> str:
+    """Summarize a whole source (caller must hold gpu_lock). Saves and returns the Markdown summary."""
+    from llm import server
+    from rag import memory
+    from rag.summarize import summarize
+
+    if src.status != "ready":
+        raise ValueError("The source must be processed before it can be summarized")
+    if not server.is_up():
+        _update(src, summary_status="running", stage="Starting the language model")
+        server.start()
+
+    def progress(i: int, n: int):
+        _update(src, summary_status="running", stage=f"Summarizing {min(i + 1, n)}/{n}" if i < n else "Finishing")
+        if on_progress:
+            on_progress(i, n)
+
+    prefs = [m.text for m in memory.list_memories(src.project_id) if m.kind == "preference" or m.pinned]
+    text = summarize(src.project_id, src.id, src.title, src.kind, prefs, progress)
+    _update(src, summary=text, summary_status="ready", stage="")
+    return text
 
 
 def start_worker() -> None:
@@ -153,3 +185,6 @@ def start_worker() -> None:
         from sqlmodel import select
         for src in s.exec(select(Source).where(Source.status.in_(["queued", "processing"]))):
             enqueue(src.id)
+        for src in s.exec(select(Source).where(Source.summary_status.in_(["queued", "running"]),
+                                               Source.status == "ready")):
+            enqueue(src.id, "summarize")

@@ -1,83 +1,146 @@
 import { useQuery } from "@tanstack/react-query";
 import clsx from "clsx";
 import { motion } from "motion/react";
-import { Home, Plus, Settings2, Sparkles } from "lucide-react";
+import { Home, PanelLeftClose, PanelLeftOpen, Plus, Settings2, Sparkles } from "lucide-react";
+import { useEffect } from "react";
 import { api } from "../lib/api";
-import { ACCENTS, type Accent, useNav } from "../lib/store";
+import { ACCENTS, type Accent, useNav, useSettings } from "../lib/store";
 import { spring } from "./ui";
 
 export function Sidebar({ onNewProject }: { onNewProject: () => void }) {
   const { data: projects = [] } = useQuery({ queryKey: ["projects"], queryFn: api.projects });
   const { projectId, openProject, goHome, setSettingsOpen, status } = useNav();
+  const collapsed = useSettings((s) => s.sidebarCollapsed);
+  const setSettings = useSettings((s) => s.set);
+  const toggle = () => setSettings({ sidebarCollapsed: !collapsed });
+
+  // Ctrl/Cmd + B toggles the sidebar (like VS Code / Notion).
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
+        e.preventDefault();
+        setSettings({ sidebarCollapsed: !useSettings.getState().sidebarCollapsed });
+      }
+    };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, [setSettings]);
+
+  const dot =
+    status?.llm === "ready"
+      ? "bg-[#30d158] shadow-[0_0_8px_#30d158]"
+      : status?.llm === "starting"
+        ? "bg-[#ff9f0a] animate-pulse"
+        : "bg-[var(--fg-faint)]";
+  const statusText =
+    status?.llm === "ready" ? "Model ready" : status?.llm === "starting" ? "Starting model…" : status?.busy ? "Processing files" : "Model idle";
 
   return (
-    <aside className="glass relative z-10 m-3 mr-0 flex [[data-tauri=true]_&]:mt-0 w-[248px] shrink-0 flex-col rounded-[var(--radius-xl)]">
-      {/* brand */}
-      <div className="flex items-center gap-2.5 px-5 pt-5 pb-4">
-        <div className="grid size-9 place-items-center rounded-[11px] bg-accent text-white shadow-[0_6px_18px_-4px_var(--accent),inset_0_1px_0_rgb(255_255_255/0.35)]">
+    <motion.aside
+      animate={{ width: collapsed ? 68 : 248 }}
+      transition={spring}
+      className="glass relative z-10 m-3 mr-0 flex shrink-0 flex-col overflow-hidden rounded-[var(--radius-xl)] [[data-tauri=true]_&]:mt-0"
+    >
+      {/* brand + collapse */}
+      <div className={clsx("flex items-center gap-2.5 pt-5 pb-4", collapsed ? "flex-col px-0" : "px-5")}>
+        <div className="grid size-9 shrink-0 place-items-center rounded-[11px] bg-accent text-white shadow-[0_6px_18px_-4px_var(--accent),inset_0_1px_0_rgb(255_255_255/0.35)]">
           <Sparkles size={18} />
         </div>
-        <div className="leading-tight">
-          <div className="font-semibold tracking-tight">PhD Assistant</div>
-          <div className="text-[0.72rem] text-faint">Local · Private</div>
-        </div>
+        {!collapsed && (
+          <div className="min-w-0 flex-1 leading-tight">
+            <div className="truncate font-semibold tracking-tight">PhD Assistant</div>
+            <div className="text-[0.72rem] text-faint">Local · Private</div>
+          </div>
+        )}
+        <button
+          onClick={toggle}
+          className="press grid size-8 place-items-center rounded-[9px] text-faint hover:bg-[var(--hover)] hover:text-fg"
+          title={collapsed ? "Expand sidebar (Ctrl+B)" : "Collapse sidebar (Ctrl+B)"}
+        >
+          {collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
+        </button>
       </div>
 
       <nav className="px-3">
-        <NavItem active={!projectId} onClick={goHome} icon={<Home size={17} />} label="All projects" />
+        <NavItem collapsed={collapsed} active={!projectId} onClick={goHome} icon={<Home size={17} />} label="All projects" />
       </nav>
 
-      <div className="mt-5 flex items-center justify-between px-5 pb-1.5">
-        <span className="text-[0.72rem] font-semibold uppercase tracking-wider text-faint">Projects</span>
-        <button onClick={onNewProject} className="press text-faint hover:text-accent" title="New project">
-          <Plus size={16} />
-        </button>
-      </div>
+      {collapsed ? (
+        <div className="mx-4 my-3 border-t border-hairline" />
+      ) : (
+        <div className="mt-5 flex items-center justify-between px-5 pb-1.5">
+          <span className="text-[0.72rem] font-semibold uppercase tracking-wider text-faint">Projects</span>
+          <button onClick={onNewProject} className="press text-faint hover:text-accent" title="New project">
+            <Plus size={16} />
+          </button>
+        </div>
+      )}
       <div className="scroll-y flex-1 px-3 pb-3">
-        {projects.map((p) => (
-          <NavItem
-            key={p.id}
-            active={projectId === p.id}
-            onClick={() => openProject(p.id)}
-            icon={
-              <span
-                className="size-2.5 rounded-full"
-                style={{ background: ACCENTS[p.color as Accent] ?? "var(--accent)" }}
-              />
-            }
-            label={p.name}
-          />
-        ))}
-        {projects.length === 0 && <p className="px-3 py-2 text-[0.82rem] text-faint">No projects yet</p>}
+        {projects.map((p) => {
+          const color = ACCENTS[p.color as Accent] ?? "var(--accent)";
+          return (
+            <NavItem
+              key={p.id}
+              collapsed={collapsed}
+              active={projectId === p.id}
+              onClick={() => openProject(p.id)}
+              icon={
+                collapsed ? (
+                  <span className="grid size-7 place-items-center rounded-[9px] text-[0.78rem] font-bold text-white" style={{ background: color }}>
+                    {p.name.trim()[0]?.toUpperCase()}
+                  </span>
+                ) : (
+                  <span className="size-2.5 rounded-full" style={{ background: color }} />
+                )
+              }
+              label={p.name}
+            />
+          );
+        })}
+        {collapsed && <NavItem collapsed onClick={onNewProject} icon={<Plus size={17} />} label="New project" />}
+        {!collapsed && projects.length === 0 && <p className="px-3 py-2 text-[0.82rem] text-faint">No projects yet</p>}
       </div>
 
       {/* status + settings */}
       <div className="border-t border-hairline p-3">
-        <div className="flex items-center gap-2 px-2 pb-2 text-[0.78rem] text-muted">
-          <span
-            className={clsx(
-              "size-2 rounded-full",
-              status?.llm === "ready" ? "bg-[#30d158] shadow-[0_0_8px_#30d158]" : status?.llm === "starting" ? "bg-[#ff9f0a] animate-pulse" : "bg-[var(--fg-faint)]",
-            )}
-          />
-          <span className="flex-1">
-            {status?.llm === "ready" ? "Model ready" : status?.llm === "starting" ? "Starting model…" : status?.busy ? "Processing files" : "Model idle"}
-          </span>
-          {status && status.vram_mb > 0 && <span className="text-faint tabular-nums">{(status.vram_mb / 1024).toFixed(1)} GB</span>}
-        </div>
-        <NavItem onClick={() => setSettingsOpen(true)} icon={<Settings2 size={17} />} label="Settings" />
+        {collapsed ? (
+          <div className="flex justify-center pb-2" title={statusText}>
+            <span className={clsx("size-2 rounded-full", dot)} />
+          </div>
+        ) : (
+          <div className="flex items-center gap-2 px-2 pb-2 text-[0.78rem] text-muted">
+            <span className={clsx("size-2 rounded-full", dot)} />
+            <span className="flex-1">{statusText}</span>
+            {status && status.vram_mb > 0 && <span className="text-faint tabular-nums">{(status.vram_mb / 1024).toFixed(1)} GB</span>}
+          </div>
+        )}
+        <NavItem collapsed={collapsed} onClick={() => setSettingsOpen(true)} icon={<Settings2 size={17} />} label="Settings" />
       </div>
-    </aside>
+    </motion.aside>
   );
 }
 
-function NavItem({ active, onClick, icon, label }: { active?: boolean; onClick: () => void; icon: React.ReactNode; label: string }) {
+function NavItem({
+  active,
+  onClick,
+  icon,
+  label,
+  collapsed,
+}: {
+  active?: boolean;
+  onClick: () => void;
+  icon: React.ReactNode;
+  label: string;
+  collapsed?: boolean;
+}) {
   return (
     <button
       onClick={onClick}
+      title={collapsed ? label : undefined}
       className={clsx(
-        "press relative flex w-full items-center gap-3 rounded-[12px] px-3 py-2 text-left text-[0.9rem]",
-        active ? "text-fg font-medium" : "text-muted hover:text-fg hover:bg-[var(--hover)]",
+        "press relative flex w-full items-center rounded-[12px] py-2 text-left text-[0.9rem]",
+        collapsed ? "justify-center px-0" : "gap-3 px-3",
+        active ? "font-medium text-fg" : "text-muted hover:bg-[var(--hover)] hover:text-fg",
       )}
     >
       {active && (
@@ -87,8 +150,8 @@ function NavItem({ active, onClick, icon, label }: { active?: boolean; onClick: 
           className="absolute inset-0 -z-0 rounded-[12px] bg-[color-mix(in_oklab,var(--accent)_16%,transparent)] shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--accent)_25%,transparent)]"
         />
       )}
-      <span className="relative grid size-5 place-items-center">{icon}</span>
-      <span className="relative truncate">{label}</span>
+      <span className="relative grid min-h-5 min-w-5 place-items-center">{icon}</span>
+      {!collapsed && <span className="relative truncate">{label}</span>}
     </button>
   );
 }

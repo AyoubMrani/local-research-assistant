@@ -16,6 +16,7 @@ export function useLiveEvents() {
 
     es.addEventListener("source", (e) => {
       const src = JSON.parse((e as MessageEvent).data) as Source;
+      qc.setQueryData(["source", src.id], src);
       qc.setQueryData<Source[]>(["sources", src.project_id], (old) => {
         if (!old) return old;
         const i = old.findIndex((x) => x.id === src.id);
@@ -28,6 +29,13 @@ export function useLiveEvents() {
         qc.invalidateQueries({ queryKey: ["projects"] });
         qc.invalidateQueries({ queryKey: ["transcript", src.id] });
       }
+    });
+
+    es.addEventListener("coding", (e) => {
+      const d = JSON.parse((e as MessageEvent).data) as { project_id: string };
+      qc.invalidateQueries({ queryKey: ["codes", d.project_id] });
+      qc.invalidateQueries({ queryKey: ["excerpts", d.project_id] });
+      qc.invalidateQueries({ queryKey: ["matrix", d.project_id] });
     });
 
     es.addEventListener("memory", (e) => {

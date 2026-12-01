@@ -1,14 +1,14 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowUp, Brain, ChevronDown, FileText, Mic, Search, ShieldAlert, ShieldCheck, Sparkles, Square } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { ArrowUp, Brain, ChevronDown, FileText, Mic, PanelLeftOpen, Search, ShieldAlert, ShieldCheck, Sparkles, Square, SquarePen } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, type Checks, type Citation, type Conversation, type Message, streamChat } from "../../lib/api";
-import { fmtTime } from "../../lib/format";
-import { useNav } from "../../lib/store";
+import { useNav, useSettings } from "../../lib/store";
 import { Glass, spring } from "../../components/ui";
+import { CitePill, citeLabel } from "./CitationHover";
 import { ConversationList } from "./ConversationList";
 
 const SUGGESTIONS = [
@@ -32,6 +32,8 @@ type Pending = {
 export function Chat({ projectId }: { projectId: string }) {
   const qc = useQueryClient();
   const { conversationId: cid, openConversation } = useNav();
+  const convCollapsed = useSettings((s) => s.conversationsCollapsed);
+  const setSettings = useSettings((s) => s.set);
   const { data: convs, isSuccess: convsLoaded } = useQuery({
     queryKey: ["conversations", projectId],
     queryFn: () => api.conversations(projectId),
@@ -123,7 +125,33 @@ export function Chat({ projectId }: { projectId: string }) {
 
   return (
     <div className="flex h-full gap-4">
-      <ConversationList projectId={projectId} convs={convs ?? []} activeId={cid} busyId={pending?.cid} onNew={newChat} />
+      <AnimatePresence initial={false}>
+        {!convCollapsed && (
+          <motion.div
+            initial={{ width: 0, opacity: 0 }}
+            animate={{ width: 264, opacity: 1 }}
+            exit={{ width: 0, opacity: 0 }}
+            transition={spring}
+            className="flex shrink-0 overflow-hidden"
+          >
+            <ConversationList projectId={projectId} convs={convs ?? []} activeId={cid} busyId={pending?.cid} onNew={newChat} />
+          </motion.div>
+        )}
+      </AnimatePresence>
+      {convCollapsed && (
+        <div className="flex flex-col gap-1.5">
+          <button
+            onClick={() => setSettings({ conversationsCollapsed: false })}
+            className="glass press grid size-10 place-items-center rounded-[13px] text-muted hover:text-fg"
+            title="Show conversations"
+          >
+            <PanelLeftOpen size={17} />
+          </button>
+          <button onClick={newChat} className="glass press grid size-10 place-items-center rounded-[13px] text-accent" title="New chat">
+            <SquarePen size={16} />
+          </button>
+        </div>
+      )}
     <div className="relative flex min-w-0 flex-1 flex-col">
       <div
         className="scroll-y flex-1"
@@ -263,7 +291,17 @@ function Answer({
   // Live values while streaming; saved values (from the message) after a reload.
   const query = liveQuery ?? checks?.query ?? undefined;
   const memoryUsed = liveMemory ?? checks?.memory_used;
-  const open = (c: Citation) => openSource(c.source_id, c.kind === "interview" ? { t: c.start } : { page: c.page });
+  // Open the exact place a citation points to: the cited moment range in an interview (highlighted),
+  // the cited page of a document (with the passage shown), or the source's summary.
+  const open = (c: Citation) =>
+    openSource(
+      c.source_id,
+      c.summary
+        ? { view: "summary" }
+        : c.kind === "interview"
+          ? { t: c.start, end: c.end, quote: c.text }
+          : { page: c.page, quote: c.text },
+    );
 
   return (
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={spring} className="flex gap-3">
@@ -321,12 +359,12 @@ function Answer({
                   <div className="mt-2 grid gap-1.5">
                     {m.sources.map((c) => (
                       <button key={c.n} onClick={() => open(c)} className="glass press flex items-start gap-2.5 rounded-[12px] px-3 py-2 text-left">
-                        <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-md bg-[var(--hover)] text-[0.7rem] font-bold text-muted">{c.n}</span>
+                        <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-[color-mix(in_oklab,var(--accent)_18%,transparent)] text-[0.68rem] font-bold text-accent">{c.n}</span>
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5 text-[0.82rem] font-medium">
                             {c.kind === "interview" ? <Mic size={12} /> : <FileText size={12} />}
                             <span className="truncate">{c.title}</span>
-                            <span className="shrink-0 text-faint">{label(c)}</span>
+                            <span className="shrink-0 text-faint">{citeLabel(c)}</span>
                           </div>
                           <p className="line-clamp-2 text-[0.78rem] text-muted">{c.text.replace(/^\[\d\d:\d\d:\d\d\]\s*/, "")}</p>
                         </div>
@@ -343,7 +381,6 @@ function Answer({
   );
 }
 
-const label = (c: Citation) => (c.kind === "interview" && c.start >= 0 ? fmtTime(c.start) : c.page > 0 ? `p.${c.page}` : "");
 
 function CheckBadge({ checks }: { checks: Checks }) {
   const allOk = checks.weak.length === 0;
@@ -367,23 +404,3 @@ function CheckBadge({ checks }: { checks: Checks }) {
     </span>
   );
 }
-
-function CitePill({ n, c, weak, onOpen }: { n: number; c?: Citation; weak?: boolean; onOpen: (c: Citation) => void }): ReactNode {
-  if (!c) return <sup className="text-faint">[{n}]</sup>;
-  return (
-    <button
-      onClick={() => onOpen(c)}
-      title={`${weak ? "⚠ Weak support: the source may not say this. Check it.\n\n" : ""}${c.title} ${label(c)}\n\n${c.text.slice(0, 240)}`}
-      className={clsx(
-        "press mx-0.5 inline-flex translate-y-[-1px] items-center gap-1 rounded-full px-1.5 py-[1px] align-middle text-[0.72rem] font-semibold",
-        weak
-          ? "bg-[#ff9f0a]/14 text-[#ff9f0a] outline-1 outline-dashed outline-[#ff9f0a]/60 hover:bg-[#ff9f0a]/24"
-          : "bg-[color-mix(in_oklab,var(--accent)_14%,transparent)] text-accent hover:bg-[color-mix(in_oklab,var(--accent)_24%,transparent)]",
-      )}
-    >
-      {c.kind === "interview" ? <Mic size={10} /> : <FileText size={10} />}
-      {label(c) || n}
-    </button>
-  );
-}
-

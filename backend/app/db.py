@@ -26,7 +26,7 @@ class Source(SQLModel, table=True):
     kind: str                      # "interview" | "article"
     title: str
     filename: str
-    status: str = "queued"         # queued | processing | ready | error
+    status: str = "queued"         # stored (not transcribed yet) | queued | processing | ready | error
     stage: str = ""
     progress: float = 0.0
     error: str = ""
@@ -36,6 +36,34 @@ class Source(SQLModel, table=True):
     speakers_json: str = "{}"      # {"Speaker 1": "Interviewer"}
     num_speakers: int | None = None
     chunks: int = 0
+    summary: str = ""              # markdown summary (map-reduce over the whole source)
+    summary_status: str = ""       # "" | queued | running | ready | error
+    want_summary: bool = False     # summarize automatically once processed
+    created_at: float = Field(default_factory=time.time)
+
+
+class Code(SQLModel, table=True):
+    """A theme used for qualitative coding."""
+    id: str = Field(default_factory=new_id, primary_key=True)
+    project_id: str = Field(index=True)
+    name: str
+    color: str = "#8b5cf6"
+    description: str = ""
+    created_at: float = Field(default_factory=time.time)
+
+
+class Excerpt(SQLModel, table=True):
+    """A passage of a source tagged with a theme."""
+    id: str = Field(default_factory=new_id, primary_key=True)
+    project_id: str = Field(index=True)
+    source_id: str = Field(index=True)
+    code_id: str = Field(index=True)
+    text: str
+    speaker: str = ""              # raw label, e.g. "Speaker 2" (display names are applied at read time)
+    start: float = -1.0
+    end: float = -1.0
+    page: int = -1
+    note: str = ""
     created_at: float = Field(default_factory=time.time)
 
 
@@ -84,7 +112,18 @@ def _migrate() -> None:
     """Small in-place migrations for databases created by older versions."""
     from sqlalchemy import text
 
+    def add_columns(con, table: str, columns: dict[str, str]) -> None:
+        have = {r[1] for r in con.execute(text(f"PRAGMA table_info({table})"))}
+        for name, ddl in columns.items():
+            if name not in have:
+                con.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
+
     with engine.begin() as con:
+        add_columns(con, "source", {
+            "summary": "VARCHAR NOT NULL DEFAULT ''",
+            "summary_status": "VARCHAR NOT NULL DEFAULT ''",
+            "want_summary": "BOOLEAN NOT NULL DEFAULT 0",
+        })
         cols = {r[1] for r in con.execute(text("PRAGMA table_info(message)"))}
         if "conversation_id" not in cols:
             con.execute(text("ALTER TABLE message ADD COLUMN conversation_id VARCHAR NOT NULL DEFAULT ''"))

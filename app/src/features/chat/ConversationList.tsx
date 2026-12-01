@@ -1,11 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { AnimatePresence, motion } from "motion/react";
-import { Pencil, SquarePen, Trash2 } from "lucide-react";
+import { FileDown, PanelLeftClose, Pencil, SquarePen, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { api, type Conversation } from "../../lib/api";
 import { timeAgo } from "../../lib/format";
-import { useNav } from "../../lib/store";
+import { runExport } from "../../lib/exporting";
+import { useNav, useSettings } from "../../lib/store";
 import { Glass, spring } from "../../components/ui";
 
 /** Left column of the Assistant tab: every conversation of the project. */
@@ -24,6 +25,7 @@ export function ConversationList({
 }) {
   const qc = useQueryClient();
   const openConversation = useNav((s) => s.openConversation);
+  const setSettings = useSettings((s) => s.set);
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
 
@@ -51,9 +53,18 @@ export function ConversationList({
   };
 
   return (
-    <Glass className="flex w-[264px] shrink-0 flex-col rounded-[var(--radius-xl)]">
+    <Glass className="flex w-[264px] min-w-[264px] shrink-0 flex-col rounded-[var(--radius-xl)]">
       <div className="flex items-center justify-between px-4 pt-4 pb-2">
-        <span className="text-[0.72rem] font-semibold uppercase tracking-wider text-faint">Conversations</span>
+        <span className="flex items-center gap-1 text-[0.72rem] font-semibold uppercase tracking-wider text-faint">
+          <button
+            onClick={() => setSettings({ conversationsCollapsed: true })}
+            className="press -ml-1.5 grid size-6 place-items-center rounded-md hover:bg-[var(--hover)] hover:text-fg"
+            title="Hide conversations"
+          >
+            <PanelLeftClose size={14} />
+          </button>
+          Conversations
+        </span>
         <button
           onClick={onNew}
           className="press flex items-center gap-1.5 rounded-[10px] px-2.5 py-1.5 text-[0.82rem] font-medium text-accent hover:bg-[var(--hover)]"
@@ -126,6 +137,16 @@ export function ConversationList({
                         title="Rename"
                       >
                         <Pencil size={13} />
+                      </button>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          runExport(() => api.exportConversation(c.id));
+                        }}
+                        className="rounded-md p-1 text-faint hover:text-fg"
+                        title="Export to Word"
+                      >
+                        <FileDown size={13} />
                       </button>
                       <button
                         onClick={(e) => {

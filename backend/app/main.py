@@ -15,8 +15,8 @@ from sqlmodel import select
 
 from core.gpu import setup_cuda_dlls
 
-from . import events, jobs, storage
-from .db import Conversation, Message, Project, Source, init_db, session
+from . import coding, events, exports, jobs, storage
+from .db import Code, Conversation, Excerpt, Message, Project, Source, init_db, session
 
 setup_cuda_dlls()
 
@@ -61,6 +61,8 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="PHD Assistant", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+app.include_router(coding.router)
+app.include_router(exports.router)
 
 
 # ------------------------------------------------------------------ status / events
@@ -176,6 +178,10 @@ def delete_project(pid: str):
             s.delete(m)
         for c in s.exec(select(Conversation).where(Conversation.project_id == pid)):
             s.delete(c)
+        for x in s.exec(select(Excerpt).where(Excerpt.project_id == pid)):
+            s.delete(x)
+        for x in s.exec(select(Code).where(Code.project_id == pid)):
+            s.delete(x)
         p = s.get(Project, pid)
         if p:
             s.delete(p)
@@ -197,7 +203,9 @@ def list_sources(pid: str):
 
 @app.post("/api/projects/{pid}/sources")
 async def upload_sources(pid: str, files: list[UploadFile] = File(...),
-                         num_speakers: int | None = Form(None)):
+                         num_speakers: int | None = Form(None),
+                         auto_transcribe: bool = Form(True),
+                         auto_summarize: bool = Form(False)):
     with session() as s:
         if not s.get(Project, pid):
             raise HTTPException(404)
@@ -206,8 +214,12 @@ async def upload_sources(pid: str, files: list[UploadFile] = File(...),
         kind = storage.kind_for(f.filename or "")
         if not kind:
             continue
+        # Recordings can be stored without transcribing (transcribe later from the Library or the chat).
+        store_only = kind == "interview" and not auto_transcribe
         src = Source(project_id=pid, kind=kind, title=Path(f.filename).stem, filename=f.filename,
-                     num_speakers=num_speakers if kind == "interview" else None)
+                     num_speakers=num_speakers if kind == "interview" else None,
+                     status="stored" if store_only else "queued", want_summary=auto_summarize,
+                     summary_status="queued" if auto_summarize else "")
         dst = storage.original_path(pid, src.id, f.filename)
         with dst.open("wb") as out:
             while chunk := await f.read(1024 * 1024):
@@ -215,7 +227,8 @@ async def upload_sources(pid: str, files: list[UploadFile] = File(...),
         with session() as s:
             s.add(src)
             s.commit()
-        jobs.enqueue(src.id)
+        if not store_only:
+            jobs.enqueue(src.id)
         events.publish("source", src.model_dump())
         created.append(src)
     if not created:
@@ -242,6 +255,8 @@ def delete_source(sid: str):
     src = _get_source(sid)
     with session() as s:
         s.delete(s.get(Source, sid))
+        for x in s.exec(select(Excerpt).where(Excerpt.source_id == sid)):
+            s.delete(x)
         s.commit()
     storage.delete_source_files(src.project_id, sid)
     del_chunks(src.project_id, sid)
@@ -258,6 +273,39 @@ def retry_source(sid: str):
         s.add(db_src)
         s.commit()
     jobs.enqueue(src.id)
+    return {"ok": True}
+
+
+@app.post("/api/sources/{sid}/transcribe")
+def transcribe_source(sid: str):
+    src = _get_source(sid)
+    if src.kind != "interview":
+        raise HTTPException(400, "Only recordings can be transcribed")
+    if src.status in ("queued", "processing"):
+        return {"ok": True}
+    _start_transcription(sid)
+    return {"ok": True}
+
+
+@app.post("/api/sources/{sid}/summarize")
+def summarize_source(sid: str, body: dict | None = None):
+    """Queue a whole-source summary. If the source isn't processed yet, it's summarized right after."""
+    src = _get_source(sid)
+    redo = bool((body or {}).get("redo"))
+    if src.summary_status in ("queued", "running") or (src.summary_status == "ready" and not redo):
+        return {"ok": True}
+    with session() as s:
+        db_src = s.get(Source, sid)
+        db_src.want_summary = True
+        db_src.summary_status = "queued"
+        s.add(db_src)
+        s.commit()
+        s.refresh(db_src)
+    events.publish("source", db_src.model_dump())
+    if db_src.status == "ready":
+        jobs.enqueue(sid, "summarize")
+    elif db_src.status == "stored":
+        _start_transcription(sid)          # summary follows automatically (want_summary)
     return {"ok": True}
 
 
@@ -379,8 +427,9 @@ def list_messages(cid: str):
 
 def _source_payload(i: int, c: dict) -> dict:
     return {"n": i, "source_id": c["source_id"], "kind": c["source_type"], "title": c["source_title"],
-            "start": c.get("start", -1), "page": c.get("page", -1), "speaker": c.get("speaker", ""),
-            "text": c["text"][:700]}
+            "start": c.get("start", -1), "end": c.get("end", -1), "page": c.get("page", -1),
+            "speaker": c.get("speaker", ""), "summary": bool(c.get("is_summary")),
+            "text": c["text"][:3000]}
 
 
 QUOTES = "\"'«»“”"
@@ -409,6 +458,7 @@ def chat(cid: str, body: ChatIn):
     from llm.client import chat_stream
     from rag import memory
     from rag.answer import build_messages, retrieve
+    from rag import tools
     from rag.rewrite import standalone_query
     from rag.verify import verify
 
@@ -438,24 +488,67 @@ def chat(cid: str, body: ChatIn):
                 search_q = standalone_query(body.question, hist)
                 if search_q != body.question:
                     yield sse("query", {"query": search_q})
-            yield sse("status", {"text": "Searching your sources…"})
-            where = None
-            if body.source_ids:
-                ids = ",".join(f"'{x}'" for x in body.source_ids if x.isalnum())
-                where = f"source_id IN ({ids})"
-            found = retrieve(pid, search_q, where=where)
             remembered = memory.relevant(pid, search_q)
-            sources = [_source_payload(i, c) for i, c in enumerate(found, start=1)]
-            yield sse("sources", sources)
-            if remembered:
-                yield sse("memory_used", {"items": remembered})
-            answer = ""
-            for tok in chat_stream(build_messages(body.question, found, memory=remembered, history=hist),
-                                   think=body.think):
-                answer += tok
-                yield sse("token", {"t": tok})
-            yield sse("status", {"text": "Checking citations…"})
-            answer, checks = verify(answer, found)
+            with session() as s:
+                project_sources = [x.model_dump() for x in
+                                   s.exec(select(Source).where(Source.project_id == pid)).all()]
+            plan = tools.route(body.question, hist, project_sources)
+            by_id = {x["id"]: x for x in project_sources}
+
+            if plan["action"] == "transcribe":
+                # Start transcriptions; they run after this answer (the job queue waits for the GPU).
+                started, already = [], []
+                for sid in plan["source_ids"]:
+                    src = by_id[sid]
+                    if src["kind"] == "interview" and src["status"] in ("stored", "error"):
+                        _start_transcription(sid)
+                        started.append(src["title"])
+                    else:
+                        already.append(src["title"])
+                answer = tools.transcribe_message(started, already, tools.lang_of(body.question))
+                for tok in answer.split(" "):
+                    yield sse("token", {"t": tok + " "})
+                found, sources, checks = [], [], {"checks": [], "weak": [], "verified": 0, "total": 0}
+                yield sse("sources", [])
+            else:
+                if plan["action"] == "summarize":
+                    # Whole-source summaries become the "sources" the assistant answers from.
+                    found = []
+                    for sid in plan["source_ids"]:
+                        src_row = _get_source(sid)
+                        if src_row.status != "ready":
+                            continue
+                        summary = src_row.summary if src_row.summary_status == "ready" and src_row.summary else None
+                        if not summary:
+                            yield sse("status", {"text": f"Reading all of “{src_row.title}” to summarize it…"})
+                            result: dict = {}
+                            for i, n in _run_with_progress(lambda cb: jobs.run_summary(src_row, cb), result):
+                                yield sse("status", {"text": f"Summarizing “{src_row.title}”: part {min(i + 1, n)} of {n}…"})
+                            summary = result["value"]
+                        found.append({"source_id": sid, "source_type": src_row.kind,
+                                      "source_title": f"{src_row.title} — summary", "text": summary,
+                                      "start": 0.0 if src_row.kind == "interview" else -1.0, "end": -1.0,
+                                      "page": -1, "speaker": "", "is_summary": True})
+                    if not found:
+                        plan["action"] = "search"
+                if plan["action"] == "search":
+                    yield sse("status", {"text": "Searching your sources…"})
+                    where = None
+                    if body.source_ids:
+                        ids = ",".join(f"'{x}'" for x in body.source_ids if x.isalnum())
+                        where = f"source_id IN ({ids})"
+                    found = retrieve(pid, search_q, where=where)
+                sources = [_source_payload(i, c) for i, c in enumerate(found, start=1)]
+                yield sse("sources", sources)
+                if remembered:
+                    yield sse("memory_used", {"items": remembered})
+                answer = ""
+                for tok in chat_stream(build_messages(body.question, found, memory=remembered, history=hist),
+                                       think=body.think):
+                    answer += tok
+                    yield sse("token", {"t": tok})
+                yield sse("status", {"text": "Checking citations…"})
+                answer, checks = verify(answer, found)
             yield sse("checks", {**checks, "content": answer})
             title = _make_title(body.question) if first_message and conv.title in ("New chat", "") else None
         with session() as s:
@@ -482,6 +575,38 @@ def chat(cid: str, body: ChatIn):
 
     return StreamingResponse(gen(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+def _run_with_progress(fn, result: dict):
+    """Run fn(progress_callback) in a thread; yield (i, n) progress tuples; store the return value."""
+    import queue as _queue
+
+    q: _queue.Queue = _queue.Queue()
+
+    def target():
+        try:
+            result["value"] = fn(lambda i, n: q.put((i, n)))
+        except Exception as e:
+            result["error"] = e
+        finally:
+            q.put(None)
+
+    threading.Thread(target=target, daemon=True).start()
+    while (item := q.get()) is not None:
+        yield item
+    if "error" in result:
+        raise result["error"]
+
+
+def _start_transcription(sid: str) -> None:
+    with session() as s:
+        src = s.get(Source, sid)
+        src.status, src.error, src.progress, src.stage = "queued", "", 0.0, ""
+        s.add(src)
+        s.commit()
+        s.refresh(src)
+    events.publish("source", src.model_dump())
+    jobs.enqueue(sid)
 
 
 def _learn(pid: str, cid: str, question: str, answer: str) -> None:

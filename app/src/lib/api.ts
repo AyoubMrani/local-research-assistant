@@ -18,7 +18,7 @@ export type Source = {
   kind: "interview" | "article";
   title: string;
   filename: string;
-  status: "queued" | "processing" | "ready" | "error";
+  status: "stored" | "queued" | "processing" | "ready" | "error";
   stage: string;
   progress: number;
   error: string;
@@ -28,8 +28,37 @@ export type Source = {
   speakers_json: string;
   num_speakers: number | null;
   chunks: number;
+  summary: string;
+  summary_status: "" | "queued" | "running" | "ready" | "error";
+  want_summary: boolean;
   created_at: number;
 };
+
+export type Code = { id: string; project_id: string; name: string; color: string; description: string; count: number };
+
+export type Excerpt = {
+  id: string;
+  project_id: string;
+  source_id: string;
+  code_id: string;
+  text: string;
+  speaker: string;
+  speaker_name?: string;
+  source_title?: string;
+  start: number;
+  end: number;
+  page: number;
+  note: string;
+  created_at: number;
+};
+
+export type Matrix = {
+  codes: Omit<Code, "count">[];
+  rows: { key: string; source_id: string; source_title: string; kind: string; speaker: string; participant: string }[];
+  cells: Record<string, Record<string, number>>;
+};
+
+export type Exported = { path: string; name: string; folder: string };
 
 export type Turn = {
   start: number;
@@ -58,8 +87,10 @@ export type Citation = {
   kind: "interview" | "article";
   title: string;
   start: number;
+  end?: number;
   page: number;
   speaker: string;
+  summary?: boolean;   // a whole-source summary (the assistant summarized the source)
   text: string;
 };
 
@@ -132,12 +163,38 @@ export const api = {
   deleteProject: (id: string) => req(`/api/projects/${id}`, { method: "DELETE" }),
 
   sources: (pid: string) => req<Source[]>(`/api/projects/${pid}/sources`),
-  upload: (pid: string, files: File[], numSpeakers?: number) => {
+  upload: (pid: string, files: File[], opts: { numSpeakers?: number; transcribe: boolean; summarize: boolean }) => {
     const fd = new FormData();
     files.forEach((f) => fd.append("files", f));
-    if (numSpeakers) fd.append("num_speakers", String(numSpeakers));
+    if (opts.numSpeakers) fd.append("num_speakers", String(opts.numSpeakers));
+    fd.append("auto_transcribe", String(opts.transcribe));
+    fd.append("auto_summarize", String(opts.summarize));
     return req<Source[]>(`/api/projects/${pid}/sources`, { method: "POST", body: fd });
   },
+  transcribe: (id: string) => req(`/api/sources/${id}/transcribe`, { method: "POST" }),
+  summarize: (id: string, redo = false) => req(`/api/sources/${id}/summarize`, json("POST", { redo })),
+
+  codes: (pid: string) => req<Code[]>(`/api/projects/${pid}/codes`),
+  createCode: (pid: string, b: { name: string; description?: string; color?: string }) =>
+    req<Code>(`/api/projects/${pid}/codes`, json("POST", b)),
+  updateCode: (id: string, b: Partial<Pick<Code, "name" | "color" | "description">>) => req<Code>(`/api/codes/${id}`, json("PATCH", b)),
+  deleteCode: (id: string) => req(`/api/codes/${id}`, { method: "DELETE" }),
+  suggestCodes: (pid: string) =>
+    req<{ themes: { name: string; description: string }[] }>(`/api/projects/${pid}/codes/suggest`, { method: "POST" }),
+  excerpts: (pid: string, sourceId?: string) =>
+    req<Excerpt[]>(`/api/projects/${pid}/excerpts${sourceId ? `?source_id=${sourceId}` : ""}`),
+  createExcerpt: (pid: string, b: Omit<Excerpt, "id" | "project_id" | "created_at" | "note" | "page"> & { page?: number }) =>
+    req<Excerpt>(`/api/projects/${pid}/excerpts`, json("POST", b)),
+  updateExcerpt: (id: string, b: { note?: string; code_id?: string }) => req<Excerpt>(`/api/excerpts/${id}`, json("PATCH", b)),
+  deleteExcerpt: (id: string) => req(`/api/excerpts/${id}`, { method: "DELETE" }),
+  matrix: (pid: string) => req<Matrix>(`/api/projects/${pid}/coding/matrix`),
+
+  exportSource: (id: string, format: "docx" | "srt" | "summary") =>
+    req<Exported>(`/api/sources/${id}/export?format=${format}`, { method: "POST" }),
+  exportConversation: (cid: string) => req<Exported>(`/api/conversations/${cid}/export`, { method: "POST" }),
+  exportCoding: (pid: string, format: "docx" | "csv") =>
+    req<Exported>(`/api/projects/${pid}/coding/export?format=${format}`, { method: "POST" }),
+  reveal: (path: string) => req(`/api/reveal`, json("POST", { path })),
   deleteSource: (id: string) => req(`/api/sources/${id}`, { method: "DELETE" }),
   retrySource: (id: string) => req(`/api/sources/${id}/retry`, { method: "POST" }),
   source: (id: string) => req<Source>(`/api/sources/${id}`),

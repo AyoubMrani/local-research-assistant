@@ -1,0 +1,74 @@
+import { useQuery } from "@tanstack/react-query";
+import { AnimatePresence, motion } from "motion/react";
+import { FolderOpen, MessageCircle } from "lucide-react";
+import { api } from "../../lib/api";
+import { ACCENTS, type Accent, useNav } from "../../lib/store";
+import { Segmented, spring } from "../../components/ui";
+import { Chat } from "../chat/Chat";
+import { Library } from "../library/Library";
+import { SourceViewer } from "../viewer/SourceViewer";
+
+export function ProjectView({ projectId }: { projectId: string }) {
+  const { tab, setTab, open, closeSource } = useNav();
+  const { data: project } = useQuery({ queryKey: ["project", projectId], queryFn: () => api.project(projectId) });
+  const color = ACCENTS[(project?.color ?? "violet") as Accent];
+
+  return (
+    <div className="flex h-full flex-col">
+      {/* header */}
+      <header className="flex items-center gap-4 px-8 pt-6 pb-4">
+        <div className="size-3 rounded-full" style={{ background: color, boxShadow: `0 0 12px ${color}` }} />
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-[1.55rem] font-bold tracking-[-0.025em]">{project?.name ?? " "}</h1>
+          {project?.description && <p className="truncate text-[0.86rem] text-muted">{project.description}</p>}
+        </div>
+        <Segmented
+          layoutId="project-tab"
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: "library", label: <><FolderOpen size={15} /> Library</> },
+            { value: "chat", label: <><MessageCircle size={15} /> Assistant</> },
+          ]}
+        />
+      </header>
+
+      {/* body */}
+      <div className="relative flex min-h-0 flex-1 gap-4 px-6 pb-6">
+        <div className="min-w-0 flex-1">
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={tab + (tab === "library" && open ? "-viewer" : "")}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.18 }}
+              className="h-full"
+            >
+              {tab === "library" ? (
+                open ? <SourceViewer key={open.id} at={open} onClose={closeSource} /> : <Library projectId={projectId} />
+              ) : (
+                <Chat projectId={projectId} />
+              )}
+            </motion.div>
+          </AnimatePresence>
+        </div>
+
+        {/* side panel for citations opened from the chat */}
+        <AnimatePresence>
+          {tab === "chat" && open && (
+            <motion.div
+              initial={{ opacity: 0, x: 40, width: 0 }}
+              animate={{ opacity: 1, x: 0, width: "min(560px, 46%)" }}
+              exit={{ opacity: 0, x: 40, width: 0 }}
+              transition={spring}
+              className="min-w-0 shrink-0"
+            >
+              <SourceViewer key={open.id} at={open} onClose={closeSource} compact />
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+    </div>
+  );
+}

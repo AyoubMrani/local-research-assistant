@@ -1,0 +1,275 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import clsx from "clsx";
+import { AnimatePresence, motion } from "motion/react";
+import { ArrowUp, Brain, ChevronDown, FileText, Mic, Sparkles, Square, Trash2 } from "lucide-react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import { api, type Citation, type Message, streamChat } from "../../lib/api";
+import { fmtTime } from "../../lib/format";
+import { useNav } from "../../lib/store";
+import { Glass, spring } from "../../components/ui";
+
+const SUGGESTIONS = [
+  "Summarise the main themes across all sources",
+  "What emotions come up in the interviews, and when?",
+  "Compare what the articles recommend",
+  "Find quotes about consent",
+];
+
+type Pending = { question: string; status: string; answer: string; sources: Citation[] };
+
+export function Chat({ projectId }: { projectId: string }) {
+  const qc = useQueryClient();
+  const { data: messages = [] } = useQuery({ queryKey: ["messages", projectId], queryFn: () => api.messages(projectId) });
+  const [input, setInput] = useState("");
+  const [think, setThink] = useState(false);
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [error, setError] = useState("");
+  const abortRef = useRef<AbortController | null>(null);
+  const endRef = useRef<HTMLDivElement>(null);
+  const taRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: "end" });
+  }, [messages.length, pending?.answer, pending?.status]);
+
+  const send = async (q: string) => {
+    const question = q.trim();
+    if (!question || pending) return;
+    setInput("");
+    setError("");
+    const ac = new AbortController();
+    abortRef.current = ac;
+    let p: Pending = { question, status: "Thinking…", answer: "", sources: [] };
+    setPending(p);
+    try {
+      await streamChat(
+        projectId,
+        { question, think },
+        {
+          status: (status) => setPending((p = { ...p, status })),
+          sources: (sources) => setPending((p = { ...p, sources, status: "Writing…" })),
+          token: (t) => setPending((p = { ...p, answer: p.answer + t })),
+        },
+        ac.signal,
+      );
+    } catch (e) {
+      if ((e as Error).name !== "AbortError") setError((e as Error).message);
+    } finally {
+      await qc.invalidateQueries({ queryKey: ["messages", projectId] });
+      setPending(null);
+      abortRef.current = null;
+    }
+  };
+
+  const empty = messages.length === 0 && !pending;
+
+  return (
+    <div className="relative flex h-full flex-col">
+      <div className="scroll-y flex-1">
+        <div className="mx-auto flex max-w-[820px] flex-col gap-6 px-4 pt-2 pb-40">
+          {empty && <Welcome onPick={send} />}
+          {messages.map((m) => (m.role === "user" ? <UserBubble key={m.id} text={m.content} /> : <Answer key={m.id} m={m} />))}
+          {pending && (
+            <>
+              <UserBubble text={pending.question} />
+              <Answer
+                m={{ id: "pending", role: "assistant", content: pending.answer, sources: pending.sources, created_at: 0 }}
+                status={pending.answer ? undefined : pending.status}
+                streaming
+              />
+            </>
+          )}
+          {error && <p className="text-sm text-[#ff453a]">{error}</p>}
+          <div ref={endRef} />
+        </div>
+      </div>
+
+      {/* floating composer */}
+      <div
+        className="pointer-events-none absolute inset-x-0 bottom-0 px-4 pt-12 pb-2"
+        style={{ background: "linear-gradient(to top, var(--bg) 30%, color-mix(in oklab, var(--bg) 70%, transparent) 65%, transparent)" }}
+      >
+        <Glass strong className="pointer-events-auto mx-auto max-w-[820px] rounded-[24px] p-2">
+          <form
+            className="flex items-end gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              send(input);
+            }}
+          >
+            <textarea
+              ref={taRef}
+              value={input}
+              onChange={(e) => {
+                setInput(e.target.value);
+                e.target.style.height = "auto";
+                e.target.style.height = Math.min(e.target.scrollHeight, 180) + "px";
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  send(input);
+                }
+              }}
+              rows={1}
+              placeholder="Ask about your interviews and articles…"
+              className="max-h-[180px] min-h-[44px] flex-1 resize-none bg-transparent px-3 py-2.5 text-[0.98rem] outline-none placeholder:text-faint"
+            />
+            <button
+              type="button"
+              onClick={() => setThink(!think)}
+              title="Deep reasoning: slower, more careful answers"
+              className={clsx(
+                "press flex h-10 items-center gap-1.5 rounded-full px-3 text-[0.82rem] font-medium",
+                think ? "bg-[color-mix(in_oklab,var(--accent)_18%,transparent)] text-accent" : "text-muted hover:bg-[var(--hover)]",
+              )}
+            >
+              <Brain size={16} /> Deep
+            </button>
+            {pending ? (
+              <button type="button" onClick={() => abortRef.current?.abort()} className="press grid size-10 place-items-center rounded-full bg-fg text-[var(--bg)]" aria-label="Stop">
+                <Square size={14} fill="currentColor" />
+              </button>
+            ) : (
+              <button type="submit" disabled={!input.trim()} className="press grid size-10 place-items-center rounded-full bg-accent text-white shadow-[0_6px_18px_-6px_var(--accent)] disabled:opacity-30" aria-label="Send">
+                <ArrowUp size={19} />
+              </button>
+            )}
+          </form>
+        </Glass>
+        <div className="pointer-events-auto mx-auto flex max-w-[820px] items-center justify-between px-3 pt-1.5 text-[0.72rem] text-faint">
+          <span>Answers come only from this project's sources and run fully on this computer.</span>
+          {messages.length > 0 && !pending && (
+            <button
+              onClick={async () => {
+                if (!confirm("Clear this conversation?")) return;
+                await api.clearMessages(projectId);
+                qc.invalidateQueries({ queryKey: ["messages", projectId] });
+              }}
+              className="flex items-center gap-1 hover:text-[#ff453a]"
+            >
+              <Trash2 size={12} /> Clear chat
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Welcome({ onPick }: { onPick: (q: string) => void }) {
+  return (
+    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={spring} className="flex flex-col items-center pt-[10vh] text-center">
+      <div className="mb-4 grid size-14 place-items-center rounded-[18px] bg-accent text-white shadow-[0_10px_30px_-8px_var(--accent),inset_0_1px_0_rgb(255_255_255/0.35)]">
+        <Sparkles size={26} />
+      </div>
+      <h2 className="text-[1.6rem] font-bold tracking-[-0.025em]">What would you like to know?</h2>
+      <p className="mt-1 max-w-md text-muted">I answer from your interviews and articles, and cite every source so you can check it.</p>
+      <div className="mt-7 grid w-full max-w-[640px] grid-cols-2 gap-2.5">
+        {SUGGESTIONS.map((s) => (
+          <button key={s} onClick={() => onPick(s)} className="glass press rounded-[16px] px-4 py-3 text-left text-[0.88rem] text-muted hover:text-fg">
+            {s}
+          </button>
+        ))}
+      </div>
+    </motion.div>
+  );
+}
+
+function UserBubble({ text }: { text: string }) {
+  return (
+    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={spring} className="flex justify-end">
+      <div className="glass glass-tint max-w-[80%] rounded-[20px] rounded-br-[6px] px-4 py-2.5 whitespace-pre-wrap">{text}</div>
+    </motion.div>
+  );
+}
+
+/** Turn "[3]" / "[1][4]" / "[2, 5]" in the answer into clickable citation pills. */
+function withCitationLinks(md: string): string {
+  return md.replace(/\[(\d+(?:\s*,\s*\d+)*)\]/g, (_, nums: string) =>
+    nums.split(",").map((n) => `[${n.trim()}](#cite-${n.trim()})`).join(""),
+  );
+}
+
+function Answer({ m, status, streaming }: { m: Message; status?: string; streaming?: boolean }) {
+  const openSource = useNav((s) => s.openSource);
+  const [showSources, setShowSources] = useState(false);
+  const byN = new Map(m.sources.map((s) => [s.n, s]));
+  const open = (c: Citation) => openSource(c.source_id, c.kind === "interview" ? { t: c.start } : { page: c.page });
+
+  return (
+    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={spring} className="flex gap-3">
+      <div className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-[10px] bg-accent text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.35)]">
+        <Sparkles size={15} />
+      </div>
+      <div className="min-w-0 flex-1">
+        {status && <div className="shimmer py-1 text-[0.95rem] font-medium">{status}</div>}
+        {m.content && (
+          <div className="prose-chat">
+            <ReactMarkdown
+              remarkPlugins={[remarkGfm]}
+              components={{
+                a: ({ href, children }) => {
+                  const n = href?.startsWith("#cite-") ? Number(href.slice(6)) : NaN;
+                  const c = byN.get(n);
+                  if (!Number.isNaN(n)) return <CitePill n={n} c={c} onOpen={open} />;
+                  return <a href={href} target="_blank" rel="noreferrer" className="text-accent underline">{children}</a>;
+                },
+              }}
+            >
+              {withCitationLinks(m.content) + (streaming ? " ▍" : "")}
+            </ReactMarkdown>
+          </div>
+        )}
+        {m.sources.length > 0 && !streaming && (
+          <div className="mt-2">
+            <button onClick={() => setShowSources(!showSources)} className="flex items-center gap-1 text-[0.8rem] font-medium text-faint hover:text-fg">
+              <ChevronDown size={14} className={clsx("transition-transform", showSources && "rotate-180")} />
+              {m.sources.length} sources
+            </button>
+            <AnimatePresence>
+              {showSources && (
+                <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
+                  <div className="mt-2 grid gap-1.5">
+                    {m.sources.map((c) => (
+                      <button key={c.n} onClick={() => open(c)} className="glass press flex items-start gap-2.5 rounded-[12px] px-3 py-2 text-left">
+                        <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-md bg-[var(--hover)] text-[0.7rem] font-bold text-muted">{c.n}</span>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 text-[0.82rem] font-medium">
+                            {c.kind === "interview" ? <Mic size={12} /> : <FileText size={12} />}
+                            <span className="truncate">{c.title}</span>
+                            <span className="shrink-0 text-faint">{label(c)}</span>
+                          </div>
+                          <p className="line-clamp-2 text-[0.78rem] text-muted">{c.text.replace(/^\[\d\d:\d\d:\d\d\]\s*/, "")}</p>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+        )}
+      </div>
+    </motion.div>
+  );
+}
+
+const label = (c: Citation) => (c.kind === "interview" && c.start >= 0 ? fmtTime(c.start) : c.page > 0 ? `p.${c.page}` : "");
+
+function CitePill({ n, c, onOpen }: { n: number; c?: Citation; onOpen: (c: Citation) => void }): ReactNode {
+  if (!c) return <sup className="text-faint">[{n}]</sup>;
+  return (
+    <button
+      onClick={() => onOpen(c)}
+      title={`${c.title} ${label(c)}\n\n${c.text.slice(0, 240)}`}
+      className="press mx-0.5 inline-flex translate-y-[-1px] items-center gap-1 rounded-full bg-[color-mix(in_oklab,var(--accent)_14%,transparent)] px-1.5 py-[1px] align-middle text-[0.72rem] font-semibold text-accent hover:bg-[color-mix(in_oklab,var(--accent)_24%,transparent)]"
+    >
+      {c.kind === "interview" ? <Mic size={10} /> : <FileText size={10} />}
+      {label(c) || n}
+    </button>
+  );
+}
+

@@ -1,0 +1,367 @@
+"""PHD Assistant API.  Run:  uv run --project backend uvicorn app.main:app --app-dir backend --port 47821"""
+import core.config  # noqa: F401  (must be first: forces offline mode for HF libraries)
+import asyncio
+import json
+import threading
+import time
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, StreamingResponse
+from pydantic import BaseModel
+from sqlmodel import select
+
+from core.gpu import setup_cuda_dlls
+
+from . import events, jobs, storage
+from .db import Message, Project, Source, init_db, session
+
+setup_cuda_dlls()
+
+STATE = {"llm": "stopped", "warm": False}
+
+
+def _warmup() -> None:
+    """Load chat-time models in the background so the first question is fast."""
+    try:
+        from rag.models import query_embedder, reranker
+        query_embedder()
+        reranker()
+        STATE["warm"] = True
+        if not jobs.busy():
+            _ensure_llm()
+    except Exception as e:
+        print("warmup failed:", e)
+
+
+def _ensure_llm() -> None:
+    from llm import server
+    if server.is_up():
+        STATE["llm"] = "ready"
+        return
+    STATE["llm"] = "starting"
+    events.publish("status", status())
+    server.start()
+    STATE["llm"] = "ready"
+    events.publish("status", status())
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_db()
+    events.bind_loop(asyncio.get_running_loop())
+    jobs.start_worker()
+    threading.Thread(target=_warmup, daemon=True).start()
+    yield
+    from llm import server
+    server.stop()
+
+
+app = FastAPI(title="PHD Assistant", lifespan=lifespan)
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+
+
+# ------------------------------------------------------------------ status / events
+def status() -> dict:
+    from core.gpu import vram_used_mb
+    from llm import server
+    up = server.is_up()
+    if up:
+        STATE["llm"] = "ready"
+    elif STATE["llm"] == "ready":
+        STATE["llm"] = "stopped"
+    return {"llm": STATE["llm"], "warm": STATE["warm"], "busy": jobs.busy(),
+            "vram_mb": vram_used_mb()}
+
+
+@app.get("/api/status")
+def get_status():
+    return status()
+
+
+@app.get("/api/events")
+async def stream_events(request: Request):
+    q = events.subscribe()
+
+    async def gen():
+        try:
+            yield f"event: status\ndata: {json.dumps(status())}\n\n"
+            while not await request.is_disconnected():
+                try:
+                    yield await asyncio.wait_for(q.get(), timeout=15)
+                except asyncio.TimeoutError:
+                    yield ": ping\n\n"
+        finally:
+            events.unsubscribe(q)
+
+    return StreamingResponse(gen(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+# ------------------------------------------------------------------ projects
+class ProjectIn(BaseModel):
+    name: str
+    description: str = ""
+    color: str = "violet"
+
+
+def _project_summary(p: Project) -> dict:
+    with session() as s:
+        srcs = s.exec(select(Source).where(Source.project_id == p.id)).all()
+    return {**p.model_dump(),
+            "interviews": sum(1 for x in srcs if x.kind == "interview"),
+            "articles": sum(1 for x in srcs if x.kind == "article"),
+            "hours": round(sum(x.duration or 0 for x in srcs) / 3600, 2)}
+
+
+@app.get("/api/projects")
+def list_projects():
+    with session() as s:
+        ps = s.exec(select(Project).order_by(Project.updated_at.desc())).all()
+    return [_project_summary(p) for p in ps]
+
+
+@app.post("/api/projects")
+def create_project(body: ProjectIn):
+    p = Project(**body.model_dump())
+    with session() as s:
+        s.add(p)
+        s.commit()
+    return _project_summary(p)
+
+
+@app.get("/api/projects/{pid}")
+def get_project(pid: str):
+    with session() as s:
+        p = s.get(Project, pid)
+    if not p:
+        raise HTTPException(404)
+    return _project_summary(p)
+
+
+@app.patch("/api/projects/{pid}")
+def update_project(pid: str, body: dict):
+    with session() as s:
+        p = s.get(Project, pid)
+        if not p:
+            raise HTTPException(404)
+        for k in ("name", "description", "color"):
+            if k in body:
+                setattr(p, k, body[k])
+        p.updated_at = time.time()
+        s.add(p)
+        s.commit()
+    return _project_summary(p)
+
+
+@app.delete("/api/projects/{pid}")
+def delete_project(pid: str):
+    from rag.store import db, table_name
+    with session() as s:
+        for x in s.exec(select(Source).where(Source.project_id == pid)):
+            s.delete(x)
+        for m in s.exec(select(Message).where(Message.project_id == pid)):
+            s.delete(m)
+        p = s.get(Project, pid)
+        if p:
+            s.delete(p)
+        s.commit()
+    storage.delete_project_files(pid)
+    con = db()
+    if table_name(pid) in con.table_names():
+        con.drop_table(table_name(pid))
+    return {"ok": True}
+
+
+# ------------------------------------------------------------------ sources
+@app.get("/api/projects/{pid}/sources")
+def list_sources(pid: str):
+    with session() as s:
+        return s.exec(select(Source).where(Source.project_id == pid)
+                      .order_by(Source.created_at.desc())).all()
+
+
+@app.post("/api/projects/{pid}/sources")
+async def upload_sources(pid: str, files: list[UploadFile] = File(...),
+                         num_speakers: int | None = Form(None)):
+    with session() as s:
+        if not s.get(Project, pid):
+            raise HTTPException(404)
+    created = []
+    for f in files:
+        kind = storage.kind_for(f.filename or "")
+        if not kind:
+            continue
+        src = Source(project_id=pid, kind=kind, title=Path(f.filename).stem, filename=f.filename,
+                     num_speakers=num_speakers if kind == "interview" else None)
+        dst = storage.original_path(pid, src.id, f.filename)
+        with dst.open("wb") as out:
+            while chunk := await f.read(1024 * 1024):
+                out.write(chunk)
+        with session() as s:
+            s.add(src)
+            s.commit()
+        jobs.enqueue(src.id)
+        events.publish("source", src.model_dump())
+        created.append(src)
+    if not created:
+        raise HTTPException(400, "No supported files (audio/video or PDF/DOCX/TXT/MD)")
+    return created
+
+
+def _get_source(sid: str) -> Source:
+    with session() as s:
+        src = s.get(Source, sid)
+    if not src:
+        raise HTTPException(404)
+    return src
+
+
+@app.get("/api/sources/{sid}")
+def get_source(sid: str):
+    return _get_source(sid)
+
+
+@app.delete("/api/sources/{sid}")
+def delete_source(sid: str):
+    from rag.store import delete_source as del_chunks
+    src = _get_source(sid)
+    with session() as s:
+        s.delete(s.get(Source, sid))
+        s.commit()
+    storage.delete_source_files(src.project_id, sid)
+    del_chunks(src.project_id, sid)
+    events.publish("source_deleted", {"id": sid, "project_id": src.project_id})
+    return {"ok": True}
+
+
+@app.post("/api/sources/{sid}/retry")
+def retry_source(sid: str):
+    src = _get_source(sid)
+    with session() as s:
+        db_src = s.get(Source, sid)
+        db_src.status, db_src.error, db_src.progress = "queued", "", 0.0
+        s.add(db_src)
+        s.commit()
+    jobs.enqueue(src.id)
+    return {"ok": True}
+
+
+@app.get("/api/sources/{sid}/transcript")
+def get_transcript(sid: str):
+    src = _get_source(sid)
+    tr = storage.read_transcript(src.project_id, sid)
+    if not tr:
+        raise HTTPException(404, "Transcript not ready")
+    return {"source": src, "names": json.loads(src.speakers_json or "{}"),
+            "duration": tr["duration"], "languages": tr.get("languages", [tr.get("language")]),
+            "speakers": tr["speakers"], "turns": tr["turns"]}
+
+
+@app.patch("/api/sources/{sid}/speakers")
+def rename_speakers(sid: str, names: dict[str, str]):
+    src = _get_source(sid)
+    clean = {k: v.strip() for k, v in names.items() if v and v.strip() and v.strip() != k}
+    with session() as s:
+        db_src = s.get(Source, sid)
+        db_src.speakers_json = json.dumps(clean)
+        s.add(db_src)
+        s.commit()
+    jobs.enqueue(sid, "reindex")
+    events.publish("source", db_src.model_dump())
+    return {"ok": True, "names": clean}
+
+
+@app.get("/api/sources/{sid}/media")
+def get_media(sid: str):
+    src = _get_source(sid)
+    p = storage.source_dir(src.project_id, sid) / "audio.wav"
+    if not p.exists():
+        raise HTTPException(404)
+    return FileResponse(p, media_type="audio/wav")
+
+
+@app.get("/api/sources/{sid}/file")
+def get_file(sid: str):
+    src = _get_source(sid)
+    p = storage.original_path(src.project_id, sid, src.filename)
+    media = "application/pdf" if p.suffix == ".pdf" else None
+    return FileResponse(p, media_type=media, filename=None if media else src.filename,
+                        content_disposition_type="inline")
+
+
+# ------------------------------------------------------------------ chat
+class ChatIn(BaseModel):
+    question: str
+    think: bool = False
+    source_ids: list[str] | None = None
+
+
+@app.get("/api/projects/{pid}/messages")
+def list_messages(pid: str):
+    with session() as s:
+        ms = s.exec(select(Message).where(Message.project_id == pid)
+                    .order_by(Message.created_at)).all()
+    return [{**m.model_dump(), "sources": json.loads(m.sources_json)} for m in ms]
+
+
+@app.delete("/api/projects/{pid}/messages")
+def clear_messages(pid: str):
+    with session() as s:
+        for m in s.exec(select(Message).where(Message.project_id == pid)):
+            s.delete(m)
+        s.commit()
+    return {"ok": True}
+
+
+def _source_payload(i: int, c: dict) -> dict:
+    return {"n": i, "source_id": c["source_id"], "kind": c["source_type"], "title": c["source_title"],
+            "start": c.get("start", -1), "page": c.get("page", -1), "speaker": c.get("speaker", ""),
+            "text": c["text"][:700]}
+
+
+@app.post("/api/projects/{pid}/chat")
+def chat(pid: str, body: ChatIn):
+    from llm.client import chat_stream
+    from rag.answer import build_messages, retrieve
+
+    with session() as s:
+        history = s.exec(select(Message).where(Message.project_id == pid)
+                         .order_by(Message.created_at.desc()).limit(6)).all()
+        s.add(Message(project_id=pid, role="user", content=body.question))
+        s.commit()
+    hist = [{"role": m.role, "content": m.content} for m in reversed(history)]
+
+    def sse(event: str, data) -> str:
+        return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+    def gen():
+        if jobs.busy():
+            yield sse("status", {"text": "Waiting for the current import to finish…"})
+        with jobs.gpu_lock:
+            if STATE["llm"] != "ready":
+                yield sse("status", {"text": "Starting the local model…"})
+            _ensure_llm()
+            yield sse("status", {"text": "Searching your sources…"})
+            where = None
+            if body.source_ids:
+                ids = ",".join(f"'{x}'" for x in body.source_ids if x.isalnum())
+                where = f"source_id IN ({ids})"
+            found = retrieve(pid, body.question, where=where)
+            sources = [_source_payload(i, c) for i, c in enumerate(found, start=1)]
+            yield sse("sources", sources)
+            answer = ""
+            for tok in chat_stream(build_messages(body.question, found, history=hist), think=body.think):
+                answer += tok
+                yield sse("token", {"t": tok})
+        with session() as s:
+            m = Message(project_id=pid, role="assistant", content=answer,
+                        sources_json=json.dumps(sources, ensure_ascii=False))
+            s.add(m)
+            s.commit()
+        yield sse("done", {"id": m.id})
+
+    return StreamingResponse(gen(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

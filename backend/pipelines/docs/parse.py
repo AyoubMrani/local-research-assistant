@@ -60,11 +60,22 @@ def _converter(ocr: bool):
     return DocumentConverter(format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=opts)})
 
 
+@lru_cache(maxsize=1)
+def _tokenizer(max_tokens: int):
+    # Use our local embedding model's tokenizer (Docling's default downloads one from the internet).
+    from docling_core.transforms.chunker.tokenizer.huggingface import HuggingFaceTokenizer
+    from transformers import AutoTokenizer
+
+    from core.config import MODEL_PATHS
+    return HuggingFaceTokenizer(tokenizer=AutoTokenizer.from_pretrained(str(MODEL_PATHS["embed"])),
+                                max_tokens=max_tokens)
+
+
 def _parse_docling(path: Path, max_tokens: int) -> ParsedDoc:
     from docling.chunking import HybridChunker
 
     doc = _converter(needs_ocr(path)).convert(str(path)).document
-    chunker = HybridChunker(max_tokens=max_tokens, merge_peers=True)
+    chunker = HybridChunker(tokenizer=_tokenizer(max_tokens), merge_peers=True)
     chunks = []
     for ch in chunker.chunk(doc):
         page = None

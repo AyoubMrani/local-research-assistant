@@ -7,7 +7,7 @@
 **A private, fully local AI assistant for qualitative research.**
 Turn interviews and documents into searchable, cited knowledge — on your own computer, offline.
 
-[Download for Windows](../../releases/latest) · [Features](#features) · [How it works](#how-it-works) · [Build from source](#build-from-source)
+[Download for Windows](../../releases/latest) · [Features](#features) · [License: MIT](LICENSE) · [How it works](#how-it-works) · [Build from source](#build-from-source)
 
 </div>
 
@@ -124,6 +124,11 @@ npm run desktop:build    # installer → app/src-tauri/target/release/bundle/nsi
 
 Project layout: `backend/` (engine: pipelines, RAG, API), `app/` (React UI + Tauri shell),
 `scripts/` (model download), `tests/eval_retrieval.py` (retrieval quality check), `prototypes/` (early CLI tools).
+
+## License
+
+[MIT](LICENSE) — the app's own code. The AI models and libraries it uses keep their own licenses
+(listed in `THIRD_PARTY_NOTICES.txt` in the installation folder).
 
 ## Credits
 

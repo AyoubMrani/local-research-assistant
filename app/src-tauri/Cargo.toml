@@ -3,8 +3,8 @@ name = "research-assistant"
 version = "0.1.0"
 description = "Research Assistant — a private, local AI assistant for interviews and documents"
 authors = ["Research Assistant"]
-license = ""
-repository = ""
+license = "MIT"
+repository = "https://github.com/AyoubMrani/local-research-assistant"
 edition = "2024"
 rust-version = "1.92"
 

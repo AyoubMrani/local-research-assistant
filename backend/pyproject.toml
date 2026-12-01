@@ -3,6 +3,7 @@ name = "research-assistant-backend"
 version = "0.1.0"
 description = "Local RAG backend: transcription, diarization, emotion, documents, retrieval"
 requires-python = ">=3.11,<3.12"
+license = "MIT"
 dependencies = [
     # API
     "fastapi>=0.115",

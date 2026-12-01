@@ -1,8 +1,8 @@
 """Phase 0 prototype: index interviews (transcribe.py JSON) + articles, then chat in the terminal.
 
 Usage (from repo root):
-  uv run --project backend python prototypes/rag.py index data/prototypes/interview1.json docs/paper.pdf
-  uv run --project backend python prototypes/rag.py chat [--think]
+  uv run --project backend python prototypes/rag_chat.py index data/prototypes/interview1.json docs/paper.pdf
+  uv run --project backend python prototypes/rag_chat.py chat [--think]
 """
 import argparse
 import json
@@ -41,13 +41,16 @@ def interview_rows(path: Path) -> list[dict]:
             })
             buf.clear()
 
-    # Group consecutive turns into ~250-word chunks, never splitting a turn.
+    # Group consecutive turns into ~120-word chunks (precise timestamps), never splitting a turn.
+    # The last turn of a chunk is repeated at the start of the next one for context.
     words = 0
     for t in data["turns"]:
         n = len(t["text"].split())
-        if words + n > 250 and buf:
+        if words + n > 120 and buf:
+            last = buf[-1]
             flush()
-            words = 0
+            buf.append(last)
+            words = len(last["text"].split())
         buf.append(t)
         words += n
     flush()

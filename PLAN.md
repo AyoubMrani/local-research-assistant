@@ -44,5 +44,15 @@ Fallback plan: if the abliterated model hallucinates more, compare against offic
 7. **Packaging** — PyInstaller sidecar + Tauri installer.
 
 ## Status
-- [x] Repo + structure, model download script, llama.cpp build
-- [ ] Phase 0 prototypes
+- [x] Repo + structure, model download script, llama.cpp build (b12870, CUDA 13.5)
+- [x] Phase 0 prototypes working end-to-end (`prototypes/transcribe.py`, `prototypes/rag_chat.py`)
+- [ ] Phase 0 sign-off: test a real 30-min interview with Chrome open
+- [ ] Phase 1 backend core
+
+## Phase 0 measurements (RTX 5070 Laptop 8 GB)
+- LLM: loads in 10 s, 5.5 GB VRAM @ 12K ctx, first token 0.6 s, ~38 tok/s
+- Audio (2.5-min clip): ~84 s total, mostly one-time model loading; pyannote inference ~7 s
+- Docling (GPU, no OCR on digital PDFs): ~0.3–1 s/page; 76-page PDF indexed in 25 s
+- Chat: retrieval 0.9 s, first token ~2.7 s; LLM + reranker on GPU = 6.9 GB VRAM
+- Lessons: bulk embeddings must run on GPU (CPU took >10 min); preload query models at startup;
+  Whisper turbo emits ALL-CAPS stretches (fixed in merge.fix_caps); small diarization fragments smoothed.

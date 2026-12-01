@@ -1,5 +1,6 @@
 """Parse articles (PDF/DOCX/MD/HTML/TXT) into section-aware chunks with page numbers."""
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 
 
@@ -29,11 +30,40 @@ def parse(path: Path, max_tokens: int = 512) -> ParsedDoc:
         return _parse_pymupdf(path)
 
 
+def needs_ocr(path: Path) -> bool:
+    """True for scanned PDFs (almost no text layer)."""
+    if path.suffix.lower() != ".pdf":
+        return False
+    import pymupdf
+
+    with pymupdf.open(str(path)) as pdf:
+        sample = [pdf[i] for i in range(min(len(pdf), 5))]
+        chars = sum(len(p.get_text("text").strip()) for p in sample)
+    return chars / max(len(sample), 1) < 200
+
+
+@lru_cache(maxsize=2)
+def _converter(ocr: bool):
+    from docling.datamodel.base_models import InputFormat
+    from docling.datamodel.pipeline_options import (AcceleratorDevice, AcceleratorOptions,
+                                                    PdfPipelineOptions, TableFormerMode)
+    from docling.document_converter import DocumentConverter, PdfFormatOption
+
+    from core.gpu import device
+
+    opts = PdfPipelineOptions(do_ocr=ocr, do_table_structure=True)
+    opts.table_structure_options.mode = TableFormerMode.FAST
+    opts.accelerator_options = AcceleratorOptions(
+        device=AcceleratorDevice.CUDA if device() == "cuda" else AcceleratorDevice.CPU,
+        num_threads=6,
+    )
+    return DocumentConverter(format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=opts)})
+
+
 def _parse_docling(path: Path, max_tokens: int) -> ParsedDoc:
     from docling.chunking import HybridChunker
-    from docling.document_converter import DocumentConverter
 
-    doc = DocumentConverter().convert(str(path)).document
+    doc = _converter(needs_ocr(path)).convert(str(path)).document
     chunker = HybridChunker(max_tokens=max_tokens, merge_peers=True)
     chunks = []
     for ch in chunker.chunk(doc):
@@ -44,12 +74,28 @@ def _parse_docling(path: Path, max_tokens: int) -> ParsedDoc:
                 break
         chunks.append(DocChunk(text=chunker.contextualize(ch), page=page,
                                headings=list(ch.meta.headings or [])))
-    title = next((t.text for t in doc.texts if getattr(t, "label", "") == "title"), path.stem)
-    return ParsedDoc(title=title, chunks=chunks, markdown=doc.export_to_markdown())
+    return ParsedDoc(title=_title(doc, path), chunks=chunks, markdown=doc.export_to_markdown())
+
+
+def _title(doc, path: Path) -> str:
+    """Best guess: docling 'title' item → PDF metadata → first heading on page 1 → filename."""
+    for t in doc.texts:
+        if str(getattr(t, "label", "")).endswith("title") and len(t.text) > 3:
+            return t.text.strip()
+    if path.suffix.lower() == ".pdf":
+        import pymupdf
+        with pymupdf.open(str(path)) as pdf:
+            meta = (pdf.metadata or {}).get("title", "").strip()
+        if len(meta) > 3 and not meta.lower().startswith(("microsoft", "untitled")):
+            return meta
+    for t in doc.texts:
+        if "header" in str(getattr(t, "label", "")) and t.prov and t.prov[0].page_no <= 2:
+            return t.text.strip()
+    return path.stem
 
 
 def _parse_pymupdf(path: Path, target_chars: int = 2000) -> ParsedDoc:
-    import fitz
+    import pymupdf as fitz
 
     chunks, md = [], []
     with fitz.open(str(path)) as pdf:

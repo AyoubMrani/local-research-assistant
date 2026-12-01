@@ -1,4 +1,5 @@
 """Assign each word to a speaker and group words into speaker turns."""
+import re
 from dataclasses import dataclass, field
 
 from .asr import Word
@@ -51,8 +52,69 @@ def build_turns(words: list[Word], segments: list[SpeakerSegment],
             turns.append(Turn(w.start, w.end, spk, w.text))
         last_spk = spk
     for t in turns:
-        t.text = t.text.strip()
-    return [t for t in turns if t.text]
+        t.text = fix_caps(t.text.strip())
+    turns = [t for t in turns if t.text]
+    return smooth_fragments(turns, max_pause)
+
+
+def fix_caps(text: str) -> str:
+    """Whisper turbo sometimes emits long stretches in ALL CAPS; convert those to sentence case."""
+    def fix_sentence(s: str) -> str:
+        letters = [c for c in s if c.isalpha()]
+        if len(letters) < 12 or sum(c.isupper() for c in letters) / len(letters) < 0.7:
+            return s
+        low = s.lower()
+        i = next((k for k, c in enumerate(low) if c.isalpha()), 0)
+        low = low[:i] + low[i:i + 1].upper() + low[i + 1:]
+        return re.sub(r"\bi\b", "I", low)
+
+    # Work sentence by sentence so mixed turns (normal text + a caps stretch) are fixed too.
+    parts = re.split(r"(?<=[.!?])(\s+)", text)
+    text = "".join(fix_sentence(p) for p in parts)
+    # Remaining runs of 3+ ALL-CAPS words (single acronyms like "CBS" are kept).
+    text = CAPS_RUN.sub(lambda m: m.group(0).lower(), text)
+    # Re-capitalise sentence starts and the pronoun "I".
+    text = re.sub(r"(^|[.!?]\s+)([a-z])", lambda m: m.group(1) + m.group(2).upper(), text)
+    return re.sub(r"\bi\b", "I", text)
+
+
+CAPS_RUN = re.compile(r"\b(?:[A-Z][A-Z'’\-]*[,;:]?\s+){2,}[A-Z][A-Z'’\-]*\b(?![a-z])")
+
+
+def smooth_fragments(turns: list[Turn], max_pause: float, max_words: int = 3) -> list[Turn]:
+    """A 1–3 word 'turn' sandwiched inside another speaker's speech is usually a diarization
+    boundary error ("you", "in middle school.") — give it to the neighbouring speaker."""
+    changed = True
+    while changed:
+        changed = False
+        out: list[Turn] = []
+        for i, t in enumerate(turns):
+            short = len(t.text.split()) <= max_words and (t.end - t.start) < 1.5
+            prev = out[-1] if out else None
+            nxt = turns[i + 1] if i + 1 < len(turns) else None
+            # Fragment continues the previous turn's sentence (no sentence end before it).
+            if short and prev and prev.speaker != t.speaker and t.start - prev.end <= max_pause \
+                    and not prev.text.rstrip().endswith((".", "?", "!")):
+                prev.text += " " + t.text
+                prev.end = t.end
+                changed = True
+                continue
+            # Fragment starts the next turn's sentence.
+            if short and nxt and nxt.speaker != t.speaker and nxt.start - t.end <= max_pause \
+                    and not t.text.rstrip().endswith((".", "?", "!")):
+                nxt.text = t.text + " " + nxt.text
+                nxt.start = t.start
+                changed = True
+                continue
+            # Merge consecutive turns of the same speaker created by the moves above.
+            if prev and prev.speaker == t.speaker and t.start - prev.end <= max_pause:
+                prev.text += " " + t.text
+                prev.end = t.end
+                changed = True
+                continue
+            out.append(t)
+        turns = out
+    return turns
 
 
 def rename_speakers_by_order(turns: list[Turn]) -> None:

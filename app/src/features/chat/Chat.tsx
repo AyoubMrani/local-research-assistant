@@ -1,14 +1,15 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowUp, Brain, ChevronDown, FileText, Mic, Sparkles, Square, Trash2 } from "lucide-react";
+import { ArrowUp, Brain, ChevronDown, FileText, Mic, Sparkles, Square } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { api, type Citation, type Message, streamChat } from "../../lib/api";
+import { api, type Citation, type Conversation, type Message, streamChat } from "../../lib/api";
 import { fmtTime } from "../../lib/format";
 import { useNav } from "../../lib/store";
 import { Glass, spring } from "../../components/ui";
+import { ConversationList } from "./ConversationList";
 
 const SUGGESTIONS = [
   "Summarise the main themes across all sources",
@@ -17,11 +18,20 @@ const SUGGESTIONS = [
   "Find quotes about consent",
 ];
 
-type Pending = { question: string; status: string; answer: string; sources: Citation[] };
+type Pending = { cid: string; question: string; status: string; answer: string; sources: Citation[] };
 
 export function Chat({ projectId }: { projectId: string }) {
   const qc = useQueryClient();
-  const { data: messages = [] } = useQuery({ queryKey: ["messages", projectId], queryFn: () => api.messages(projectId) });
+  const { conversationId: cid, openConversation } = useNav();
+  const { data: convs, isSuccess: convsLoaded } = useQuery({
+    queryKey: ["conversations", projectId],
+    queryFn: () => api.conversations(projectId),
+  });
+  const { data: messages = [] } = useQuery({
+    queryKey: ["messages", cid],
+    queryFn: () => api.messages(cid!),
+    enabled: !!cid,
+  });
   const [input, setInput] = useState("");
   const [think, setThink] = useState(false);
   const [pending, setPending] = useState<Pending | null>(null);
@@ -30,43 +40,79 @@ export function Chat({ projectId }: { projectId: string }) {
   const endRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
 
+  // Open the most recent conversation when none (or a deleted one) is selected.
+  useEffect(() => {
+    if (!convsLoaded || !convs) return;
+    if (cid && convs.some((c) => c.id === cid)) return;
+    if (cid && pending?.cid === cid) return; // just created; list not refreshed yet
+    openConversation(convs[0]?.id ?? null);
+  }, [convsLoaded, convs, cid, openConversation, pending?.cid]);
+
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
-  }, [messages.length, pending?.answer, pending?.status]);
+  }, [messages.length, pending?.answer, pending?.status, cid]);
+
+  const addToList = (c: Conversation) =>
+    qc.setQueryData<Conversation[]>(["conversations", projectId], (old) => [c, ...(old ?? [])]);
+
+  const newChat = async () => {
+    const current = convs?.find((c) => c.id === cid);
+    if (current && current.messages === 0) return taRef.current?.focus(); // already on an empty chat
+    const c = await api.createConversation(projectId);
+    addToList(c);
+    openConversation(c.id);
+    setTimeout(() => taRef.current?.focus(), 50);
+  };
 
   const send = async (q: string) => {
     const question = q.trim();
     if (!question || pending) return;
     setInput("");
     setError("");
+    if (taRef.current) taRef.current.style.height = "auto";
+    let id = cid;
+    if (!id) {
+      const c = await api.createConversation(projectId);
+      addToList(c);
+      id = c.id;
+      openConversation(id);
+    }
     const ac = new AbortController();
     abortRef.current = ac;
-    let p: Pending = { question, status: "Thinking…", answer: "", sources: [] };
+    let p: Pending = { cid: id, question, status: "Thinking…", answer: "", sources: [] };
     setPending(p);
     try {
       await streamChat(
-        projectId,
+        id,
         { question, think },
         {
           status: (status) => setPending((p = { ...p, status })),
           sources: (sources) => setPending((p = { ...p, sources, status: "Writing…" })),
           token: (t) => setPending((p = { ...p, answer: p.answer + t })),
+          title: (title) =>
+            qc.setQueryData<Conversation[]>(["conversations", projectId], (old) =>
+              old?.map((c) => (c.id === id ? { ...c, title } : c)),
+            ),
         },
         ac.signal,
       );
     } catch (e) {
       if ((e as Error).name !== "AbortError") setError((e as Error).message);
     } finally {
-      await qc.invalidateQueries({ queryKey: ["messages", projectId] });
+      await qc.invalidateQueries({ queryKey: ["messages", id] });
+      qc.invalidateQueries({ queryKey: ["conversations", projectId] });
       setPending(null);
       abortRef.current = null;
     }
   };
 
-  const empty = messages.length === 0 && !pending;
+  const shown = pending && pending.cid === cid ? pending : null;
+  const empty = messages.length === 0 && !shown;
 
   return (
-    <div className="relative flex h-full flex-col">
+    <div className="flex h-full gap-4">
+      <ConversationList projectId={projectId} convs={convs ?? []} activeId={cid} busyId={pending?.cid} onNew={newChat} />
+    <div className="relative flex min-w-0 flex-1 flex-col">
       <div
         className="scroll-y flex-1"
         style={{ maskImage: "linear-gradient(to bottom, black calc(100% - 170px), transparent calc(100% - 50px))" }}
@@ -74,12 +120,12 @@ export function Chat({ projectId }: { projectId: string }) {
         <div className="mx-auto flex max-w-[820px] flex-col gap-6 px-4 pt-2 pb-40">
           {empty && <Welcome onPick={send} />}
           {messages.map((m) => (m.role === "user" ? <UserBubble key={m.id} text={m.content} /> : <Answer key={m.id} m={m} />))}
-          {pending && (
+          {shown && (
             <>
-              <UserBubble text={pending.question} />
+              <UserBubble text={shown.question} />
               <Answer
-                m={{ id: "pending", role: "assistant", content: pending.answer, sources: pending.sources, created_at: 0 }}
-                status={pending.answer ? undefined : pending.status}
+                m={{ id: "pending", role: "assistant", content: shown.answer, sources: shown.sources, created_at: 0 }}
+                status={shown.answer ? undefined : shown.status}
                 streaming
               />
             </>
@@ -139,22 +185,11 @@ export function Chat({ projectId }: { projectId: string }) {
             )}
           </form>
         </Glass>
-        <div className="pointer-events-auto mx-auto flex max-w-[820px] items-center justify-between px-3 pt-1.5 text-[0.72rem] text-faint">
-          <span>Answers come only from this project's sources and run fully on this computer.</span>
-          {messages.length > 0 && !pending && (
-            <button
-              onClick={async () => {
-                if (!confirm("Clear this conversation?")) return;
-                await api.clearMessages(projectId);
-                qc.invalidateQueries({ queryKey: ["messages", projectId] });
-              }}
-              className="flex items-center gap-1 hover:text-[#ff453a]"
-            >
-              <Trash2 size={12} /> Clear chat
-            </button>
-          )}
-        </div>
+        <p className="pointer-events-auto mx-auto max-w-[820px] px-3 pt-1.5 text-[0.72rem] text-faint">
+          Answers come only from this project's sources and run fully on this computer.
+        </p>
       </div>
+    </div>
     </div>
   );
 }

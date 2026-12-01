@@ -50,9 +50,13 @@ Fallback plan: if the abliterated model hallucinates more, compare against offic
 - [ ] Phase 0 sign-off: test a real 30-min interview with Chrome open
 - [x] Phase 1 backend core: FastAPI (port 47821), SQLite, job queue + GPU lock, SSE events, chat streaming, offline mode
 - [x] UI (browser, Vite on :5173): home, library w/ live progress, transcript player, chat w/ citations, settings
-- [ ] Tauri desktop shell (needs Rust) · memory · query rewriting · citation validation (Phase 2)
+- [x] Tauri desktop shell: Mica window, custom title bar, engine auto start/stop, splash, icon, NSIS installer
+- [x] Multiple conversations per project (auto titles, rename, delete; old chats migrated)
+- [ ] Phase 2: memory · query rewriting · citation validation
 
-Run in dev: `powershell -ExecutionPolicy Bypass -File dev.ps1` → http://localhost:5173
+Run in dev (browser): `powershell -ExecutionPolicy Bypass -File dev.ps1` → http://localhost:5173
+Run desktop (dev):    `cd app; npm run desktop`
+Build installer:      `cd app; npm run desktop:build` → app/src-tauri/target/release/bundle/nsis/
 
 ## Phase 0 measurements (RTX 5070 Laptop 8 GB)
 - LLM: loads in 10 s, 5.5 GB VRAM @ 12K ctx, first token 0.6 s, ~38 tok/s

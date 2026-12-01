@@ -39,9 +39,18 @@ class Source(SQLModel, table=True):
     created_at: float = Field(default_factory=time.time)
 
 
+class Conversation(SQLModel, table=True):
+    id: str = Field(default_factory=new_id, primary_key=True)
+    project_id: str = Field(index=True)
+    title: str = "New chat"
+    created_at: float = Field(default_factory=time.time)
+    updated_at: float = Field(default_factory=time.time)
+
+
 class Message(SQLModel, table=True):
     id: str = Field(default_factory=new_id, primary_key=True)
     project_id: str = Field(index=True)
+    conversation_id: str = Field(default="", index=True)
     role: str                      # "user" | "assistant"
     content: str
     sources_json: str = "[]"
@@ -54,6 +63,29 @@ engine = create_engine(f"sqlite:///{DATA / 'app.db'}", connect_args={"check_same
 
 def init_db() -> None:
     SQLModel.metadata.create_all(engine)
+    _migrate()
+
+
+def _migrate() -> None:
+    """Small in-place migrations for databases created by older versions."""
+    from sqlalchemy import text
+
+    with engine.begin() as con:
+        cols = {r[1] for r in con.execute(text("PRAGMA table_info(message)"))}
+        if "conversation_id" not in cols:
+            con.execute(text("ALTER TABLE message ADD COLUMN conversation_id VARCHAR NOT NULL DEFAULT ''"))
+            con.execute(text("CREATE INDEX IF NOT EXISTS ix_message_conversation_id ON message (conversation_id)"))
+        # Older chats had no conversation: gather them into one per project.
+        orphans = con.execute(text(
+            "SELECT project_id, MIN(created_at), MAX(created_at) FROM message "
+            "WHERE conversation_id = '' GROUP BY project_id")).all()
+        for pid, first, last in orphans:
+            cid = new_id()
+            con.execute(text("INSERT INTO conversation (id, project_id, title, created_at, updated_at) "
+                             "VALUES (:id, :pid, 'Earlier chat', :c, :u)"),
+                        {"id": cid, "pid": pid, "c": first, "u": last})
+            con.execute(text("UPDATE message SET conversation_id = :cid "
+                             "WHERE project_id = :pid AND conversation_id = ''"), {"cid": cid, "pid": pid})
 
 
 def session() -> Session:

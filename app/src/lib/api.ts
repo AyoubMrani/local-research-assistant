@@ -63,6 +63,15 @@ export type Citation = {
   text: string;
 };
 
+export type Conversation = {
+  id: string;
+  project_id: string;
+  title: string;
+  created_at: number;
+  updated_at: number;
+  messages: number;
+};
+
 export type Message = {
   id: string;
   role: "user" | "assistant";
@@ -116,23 +125,27 @@ export const api = {
   mediaUrl: (id: string) => `${API_BASE}/api/sources/${id}/media`,
   fileUrl: (id: string, page?: number) => `${API_BASE}/api/sources/${id}/file${page && page > 0 ? `#page=${page}` : ""}`,
 
-  messages: (pid: string) => req<Message[]>(`/api/projects/${pid}/messages`),
-  clearMessages: (pid: string) => req(`/api/projects/${pid}/messages`, { method: "DELETE" }),
+  conversations: (pid: string) => req<Conversation[]>(`/api/projects/${pid}/conversations`),
+  createConversation: (pid: string) => req<Conversation>(`/api/projects/${pid}/conversations`, json("POST", {})),
+  renameConversation: (cid: string, title: string) => req<Conversation>(`/api/conversations/${cid}`, json("PATCH", { title })),
+  deleteConversation: (cid: string) => req(`/api/conversations/${cid}`, { method: "DELETE" }),
+  messages: (cid: string) => req<Message[]>(`/api/conversations/${cid}/messages`),
 };
 
 /** POST /chat and parse the Server-Sent-Events stream. */
 export async function streamChat(
-  pid: string,
+  cid: string,
   body: { question: string; think: boolean },
   on: {
     status?: (text: string) => void;
     sources?: (s: Citation[]) => void;
     token?: (t: string) => void;
+    title?: (t: string) => void;
     done?: () => void;
   },
   signal?: AbortSignal,
 ) {
-  const r = await fetch(`${API_BASE}/api/projects/${pid}/chat`, { ...json("POST", body), signal });
+  const r = await fetch(`${API_BASE}/api/conversations/${cid}/chat`, { ...json("POST", body), signal });
   if (!r.ok || !r.body) throw new Error(`Chat failed (${r.status})`);
   const reader = r.body.getReader();
   const dec = new TextDecoder();
@@ -156,6 +169,7 @@ export async function streamChat(
       if (event === "status") on.status?.(d.text);
       else if (event === "sources") on.sources?.(d);
       else if (event === "token") on.token?.(d.t);
+      else if (event === "title") on.title?.(d.title);
       else if (event === "done") on.done?.();
     }
   }

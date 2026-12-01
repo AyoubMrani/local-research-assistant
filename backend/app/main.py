@@ -16,7 +16,7 @@ from sqlmodel import select
 from core.gpu import setup_cuda_dlls
 
 from . import events, jobs, storage
-from .db import Message, Project, Source, init_db, session
+from .db import Conversation, Message, Project, Source, init_db, session
 
 setup_cuda_dlls()
 
@@ -174,6 +174,8 @@ def delete_project(pid: str):
             s.delete(x)
         for m in s.exec(select(Message).where(Message.project_id == pid)):
             s.delete(m)
+        for c in s.exec(select(Conversation).where(Conversation.project_id == pid)):
+            s.delete(c)
         p = s.get(Project, pid)
         if p:
             s.delete(p)
@@ -302,28 +304,76 @@ def get_file(sid: str):
                         content_disposition_type="inline")
 
 
-# ------------------------------------------------------------------ chat
+# ------------------------------------------------------------------ conversations
 class ChatIn(BaseModel):
     question: str
     think: bool = False
     source_ids: list[str] | None = None
 
 
-@app.get("/api/projects/{pid}/messages")
-def list_messages(pid: str):
+def _conv_payload(c: Conversation) -> dict:
     with session() as s:
-        ms = s.exec(select(Message).where(Message.project_id == pid)
-                    .order_by(Message.created_at)).all()
-    return [{**m.model_dump(), "sources": json.loads(m.sources_json)} for m in ms]
+        n = len(s.exec(select(Message.id).where(Message.conversation_id == c.id)).all())
+    return {**c.model_dump(), "messages": n}
 
 
-@app.delete("/api/projects/{pid}/messages")
-def clear_messages(pid: str):
+def _get_conv(cid: str) -> Conversation:
     with session() as s:
-        for m in s.exec(select(Message).where(Message.project_id == pid)):
+        c = s.get(Conversation, cid)
+    if not c:
+        raise HTTPException(404, "Conversation not found")
+    return c
+
+
+@app.get("/api/projects/{pid}/conversations")
+def list_conversations(pid: str):
+    with session() as s:
+        cs = s.exec(select(Conversation).where(Conversation.project_id == pid)
+                    .order_by(Conversation.updated_at.desc())).all()
+    return [_conv_payload(c) for c in cs]
+
+
+@app.post("/api/projects/{pid}/conversations")
+def create_conversation(pid: str, body: dict | None = None):
+    c = Conversation(project_id=pid, title=((body or {}).get("title") or "New chat")[:120])
+    with session() as s:
+        s.add(c)
+        s.commit()
+    return _conv_payload(c)
+
+
+@app.patch("/api/conversations/{cid}")
+def rename_conversation(cid: str, body: dict):
+    with session() as s:
+        c = s.get(Conversation, cid)
+        if not c:
+            raise HTTPException(404)
+        title = (body.get("title") or "").strip()
+        if title:
+            c.title = title[:120]
+        s.add(c)
+        s.commit()
+    return _conv_payload(c)
+
+
+@app.delete("/api/conversations/{cid}")
+def delete_conversation(cid: str):
+    with session() as s:
+        for m in s.exec(select(Message).where(Message.conversation_id == cid)):
             s.delete(m)
+        c = s.get(Conversation, cid)
+        if c:
+            s.delete(c)
         s.commit()
     return {"ok": True}
+
+
+@app.get("/api/conversations/{cid}/messages")
+def list_messages(cid: str):
+    with session() as s:
+        ms = s.exec(select(Message).where(Message.conversation_id == cid)
+                    .order_by(Message.created_at)).all()
+    return [{**m.model_dump(), "sources": json.loads(m.sources_json)} for m in ms]
 
 
 def _source_payload(i: int, c: dict) -> dict:
@@ -332,17 +382,41 @@ def _source_payload(i: int, c: dict) -> dict:
             "text": c["text"][:700]}
 
 
-@app.post("/api/projects/{pid}/chat")
-def chat(pid: str, body: ChatIn):
+QUOTES = "\"'«»“”"
+
+
+def _make_title(question: str) -> str:
+    """Short conversation title from the first question (same language)."""
+    from llm.client import chat as llm_chat
+    try:
+        t = llm_chat([
+            {"role": "system", "content": "Write a short title (3 to 6 words) for a conversation that starts "
+                                          "with the user's question. Use the question's language. "
+                                          "Reply with the title only — no quotes, no punctuation at the end."},
+            {"role": "user", "content": question[:500]},
+        ], max_tokens=24, temperature=0.3)
+        t = t.strip().strip(QUOTES).splitlines()[0].strip().rstrip(".")
+        if 2 <= len(t) <= 80:
+            return t
+    except Exception as e:
+        print("title generation failed:", e)
+    return question[:60] + ("…" if len(question) > 60 else "")
+
+
+@app.post("/api/conversations/{cid}/chat")
+def chat(cid: str, body: ChatIn):
     from llm.client import chat_stream
     from rag.answer import build_messages, retrieve
 
+    conv = _get_conv(cid)
+    pid = conv.project_id
     with session() as s:
-        history = s.exec(select(Message).where(Message.project_id == pid)
+        history = s.exec(select(Message).where(Message.conversation_id == cid)
                          .order_by(Message.created_at.desc()).limit(6)).all()
-        s.add(Message(project_id=pid, role="user", content=body.question))
+        s.add(Message(project_id=pid, conversation_id=cid, role="user", content=body.question))
         s.commit()
     hist = [{"role": m.role, "content": m.content} for m in reversed(history)]
+    first_message = not history
 
     def sse(event: str, data) -> str:
         return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
@@ -366,11 +440,20 @@ def chat(pid: str, body: ChatIn):
             for tok in chat_stream(build_messages(body.question, found, history=hist), think=body.think):
                 answer += tok
                 yield sse("token", {"t": tok})
+            title = _make_title(body.question) if first_message and conv.title in ("New chat", "") else None
         with session() as s:
-            m = Message(project_id=pid, role="assistant", content=answer,
+            m = Message(project_id=pid, conversation_id=cid, role="assistant", content=answer,
                         sources_json=json.dumps(sources, ensure_ascii=False))
             s.add(m)
+            c = s.get(Conversation, cid)
+            if c:
+                c.updated_at = time.time()
+                if title:
+                    c.title = title
+                s.add(c)
             s.commit()
+        if title:
+            yield sse("title", {"title": title})
         yield sse("done", {"id": m.id})
 
     return StreamingResponse(gen(), media_type="text/event-stream",

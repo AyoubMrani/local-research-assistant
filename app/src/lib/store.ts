@@ -83,12 +83,13 @@ export type OpenSource = OpenAt & { id: string; key: number };
 
 type Nav = {
   projectId: string | null;
+  homeView: "active" | "archived"; // home page: current projects or the archive
   tab: "library" | "chat" | "coding" | "memory";
   open: OpenSource | null;        // source viewer
   conversationId: string | null;  // selected chat in the Assistant tab
   settingsOpen: boolean;
   status: Status | null;
-  goHome: () => void;
+  goHome: (view?: Nav["homeView"]) => void;
   openProject: (id: string, tab?: Nav["tab"]) => void;
   setTab: (t: Nav["tab"]) => void;
   openSource: (id: string, at?: OpenAt) => void;
@@ -99,12 +100,14 @@ type Nav = {
 };
 
 /** URL hash <-> navigation, e.g. #/p/<projectId>/chat or #/p/<id>/library/<sourceId> */
-function readHash(): Pick<Nav, "projectId" | "tab" | "open" | "conversationId"> {
+function readHash(): Pick<Nav, "projectId" | "homeView" | "tab" | "open" | "conversationId"> {
   const [, p, id, tab, extra] = window.location.hash.replace(/^#/, "").split("/");
-  if (p !== "p" || !id) return { projectId: null, tab: "library", open: null, conversationId: null };
+  if (p !== "p" || !id)
+    return { projectId: null, homeView: p === "archived" ? "archived" : "active", tab: "library", open: null, conversationId: null };
   const chat = tab === "chat";
   return {
     projectId: id,
+    homeView: "active",
     tab: chat ? "chat" : tab === "memory" ? "memory" : tab === "coding" ? "coding" : "library",
     open: tab === "library" && extra ? { id: extra, key: Date.now() } : null,
     conversationId: chat && extra ? extra : null,
@@ -115,7 +118,7 @@ export const useNav = create<Nav>()((set) => ({
   ...readHash(),
   settingsOpen: false,
   status: null,
-  goHome: () => set({ projectId: null, open: null, conversationId: null }),
+  goHome: (homeView = "active") => set({ projectId: null, homeView, open: null, conversationId: null }),
   openProject: (id, tab = "library") => set({ projectId: id, tab, open: null, conversationId: null }),
   setTab: (tab) => set({ tab, open: null }),
   openSource: (id, at) => set({ open: { id, ...at, key: Date.now() } }),
@@ -127,10 +130,10 @@ export const useNav = create<Nav>()((set) => ({
 
 useNav.subscribe((s, prev) => {
   // Only sync when navigation changed (status updates must not rewrite the URL).
-  if (s.projectId === prev.projectId && s.tab === prev.tab && s.open?.id === prev.open?.id &&
-      s.conversationId === prev.conversationId) return;
+  if (s.projectId === prev.projectId && s.homeView === prev.homeView && s.tab === prev.tab &&
+      s.open?.id === prev.open?.id && s.conversationId === prev.conversationId) return;
   const extra = s.tab === "chat" ? s.conversationId : s.open?.id;
-  const hash = s.projectId ? `#/p/${s.projectId}/${s.tab}${extra ? `/${extra}` : ""}` : "#/";
+  const hash = s.projectId ? `#/p/${s.projectId}/${s.tab}${extra ? `/${extra}` : ""}` : s.homeView === "archived" ? "#/archived" : "#/";
   if (window.location.hash !== hash) history.replaceState(null, "", hash);
 });
 window.addEventListener("hashchange", () => useNav.setState(readHash()));

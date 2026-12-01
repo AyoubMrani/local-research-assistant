@@ -1,15 +1,19 @@
 import { useQuery } from "@tanstack/react-query";
 import clsx from "clsx";
 import { motion } from "motion/react";
-import { Home, Loader2, PanelLeftClose, PanelLeftOpen, Plus, Power, Settings2, Sparkles } from "lucide-react";
+import { Archive, Home, Loader2, PanelLeftClose, PanelLeftOpen, Plus, Power, Settings2, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { projectColor, useNav, useSettings } from "../lib/store";
 import { spring } from "./ui";
+import { ProjectMenu } from "../features/project/ProjectActions";
 
 export function Sidebar({ onNewProject }: { onNewProject: () => void }) {
-  const { data: projects = [] } = useQuery({ queryKey: ["projects"], queryFn: api.projects });
-  const { projectId, openProject, goHome, setSettingsOpen, status } = useNav();
+  const { data: all = [] } = useQuery({ queryKey: ["projects"], queryFn: api.projects });
+  const { projectId, homeView, openProject, goHome, setSettingsOpen, status } = useNav();
+  const projects = all.filter((p) => !p.archived);
+  const archived = all.filter((p) => p.archived);
+  const current = all.find((p) => p.id === projectId);
   const collapsed = useSettings((s) => s.sidebarCollapsed);
   const setSettings = useSettings((s) => s.set);
   const toggle = () => setSettings({ sidebarCollapsed: !collapsed });
@@ -64,7 +68,16 @@ export function Sidebar({ onNewProject }: { onNewProject: () => void }) {
       </div>
 
       <nav className="px-3">
-        <NavItem collapsed={collapsed} active={!projectId} onClick={goHome} icon={<Home size={17} />} label="All projects" />
+        <NavItem collapsed={collapsed} active={!projectId && homeView === "active"} onClick={() => goHome()} icon={<Home size={17} />} label="All projects" />
+        {(archived.length > 0 || homeView === "archived") && (
+          <NavItem
+            collapsed={collapsed}
+            active={(!projectId && homeView === "archived") || !!current?.archived}
+            onClick={() => goHome("archived")}
+            icon={<Archive size={17} />}
+            label={`Archived (${archived.length})`}
+          />
+        )}
       </nav>
 
       {collapsed ? (
@@ -96,6 +109,7 @@ export function Sidebar({ onNewProject }: { onNewProject: () => void }) {
                 )
               }
               label={p.name}
+              trailing={!collapsed && <ProjectMenu project={p} className="size-6" size={15} />}
             />
           );
         })}
@@ -132,7 +146,9 @@ function NavItem({
   icon,
   label,
   collapsed,
+  trailing,
 }: {
+  trailing?: React.ReactNode;
   active?: boolean;
   onClick: () => void;
   icon: React.ReactNode;
@@ -144,7 +160,7 @@ function NavItem({
       onClick={onClick}
       title={collapsed ? label : undefined}
       className={clsx(
-        "press relative flex w-full items-center rounded-[12px] py-2 text-left text-[0.9rem]",
+        "press group/nav relative flex w-full items-center rounded-[12px] py-2 text-left text-[0.9rem]",
         collapsed ? "justify-center px-0" : "gap-3 px-3",
         active ? "font-medium text-fg" : "text-muted hover:bg-[var(--hover)] hover:text-fg",
       )}
@@ -157,7 +173,12 @@ function NavItem({
         />
       )}
       <span className="relative grid min-h-5 min-w-5 place-items-center">{icon}</span>
-      {!collapsed && <span className="relative truncate">{label}</span>}
+      {!collapsed && <span className="relative min-w-0 flex-1 truncate">{label}</span>}
+      {trailing && (
+        <span className="relative -my-1 -mr-1.5 opacity-0 transition-opacity group-hover/nav:opacity-100 [&:has([aria-expanded])]:opacity-100">
+          {trailing}
+        </span>
+      )}
     </button>
   );
 }

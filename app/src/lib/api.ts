@@ -5,6 +5,8 @@ export type Project = {
   name: string;
   description: string;
   color: string;
+  archived: boolean;
+  archived_at: number;
   created_at: number;
   updated_at: number;
   interviews: number;

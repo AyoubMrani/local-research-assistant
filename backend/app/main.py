@@ -16,7 +16,7 @@ from sqlmodel import select
 from core.gpu import setup_cuda_dlls
 
 from . import coding, events, exports, jobs, setup, storage
-from .db import Code, Conversation, Excerpt, Message, Project, Source, init_db, session
+from .db import Code, Conversation, Excerpt, Memory, Message, Project, Source, init_db, session
 
 setup_cuda_dlls()
 
@@ -25,9 +25,10 @@ STATE = {"llm": "stopped", "warm": False}
 
 def _warmup() -> None:
     """Load chat-time models in the background so the first question is fast."""
+    import os
     from . import setup
-    if not setup.ready():
-        return   # first run: the setup screen downloads the models first
+    if not setup.ready() or os.environ.get("PHD_NO_WARMUP"):
+        return   # first run (the setup screen downloads the models first), or a test engine
     try:
         from rag.models import query_embedder, reranker
         query_embedder()
@@ -199,10 +200,16 @@ def update_project(pid: str, body: dict):
         p = s.get(Project, pid)
         if not p:
             raise HTTPException(404)
+        if "name" in body and not str(body["name"]).strip():
+            raise HTTPException(400, "The project needs a name.")
         for k in ("name", "description", "color"):
             if k in body:
-                setattr(p, k, body[k])
-        p.updated_at = time.time()
+                setattr(p, k, body[k].strip() if k == "name" else body[k])
+        if "archived" in body:
+            p.archived = bool(body["archived"])
+            p.archived_at = time.time() if p.archived else 0.0
+        else:
+            p.updated_at = time.time()   # archiving alone doesn't count as "edited"
         s.add(p)
         s.commit()
     return _project_summary(p)
@@ -212,6 +219,9 @@ def update_project(pid: str, body: dict):
 def delete_project(pid: str):
     from rag.store import db, table_name
     with session() as s:
+        running = s.exec(select(Source).where(Source.project_id == pid)).all()
+        if any(x.status in ("queued", "processing") or x.summary_status in ("queued", "running") for x in running):
+            raise HTTPException(409, "Files of this project are still being processed. Wait for them to finish, then delete it.")
         for x in s.exec(select(Source).where(Source.project_id == pid)):
             s.delete(x)
         for m in s.exec(select(Message).where(Message.project_id == pid)):
@@ -221,6 +231,8 @@ def delete_project(pid: str):
         for x in s.exec(select(Excerpt).where(Excerpt.project_id == pid)):
             s.delete(x)
         for x in s.exec(select(Code).where(Code.project_id == pid)):
+            s.delete(x)
+        for x in s.exec(select(Memory).where(Memory.project_id == pid)):
             s.delete(x)
         p = s.get(Project, pid)
         if p:

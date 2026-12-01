@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Brain, FolderOpen, MessageCircle, Tags } from "lucide-react";
+import { Archive, ArchiveRestore, Brain, FolderOpen, MessageCircle, Tags } from "lucide-react";
 import { api } from "../../lib/api";
 import { projectColor, useNav } from "../../lib/store";
 import { Segmented, spring } from "../../components/ui";
@@ -10,6 +10,7 @@ import { CodingView } from "../coding/CodingView";
 import { Library } from "../library/Library";
 import { MemoryView } from "../memory/MemoryView";
 import { ProjectEditor } from "./ProjectEditor";
+import { ProjectMenu, useProjectActions } from "./ProjectActions";
 import { SourceViewer } from "../viewer/SourceViewer";
 
 export function ProjectView({ projectId }: { projectId: string }) {
@@ -17,6 +18,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
   const { data: project } = useQuery({ queryKey: ["project", projectId], queryFn: () => api.project(projectId) });
   const color = projectColor(project?.color);
   const [editor, setEditor] = useState<DOMRect | null>(null);
+  const { setArchived } = useProjectActions();
 
   return (
     <div className="flex h-full flex-col">
@@ -45,7 +47,20 @@ export function ProjectView({ projectId }: { projectId: string }) {
             { value: "memory", label: <><Brain size={15} /> Memory</> },
           ]}
         />
+        {project && <ProjectMenu project={project} className="size-9" size={18} />}
       </header>
+      {project?.archived && (
+        <div className="mx-8 mb-3 flex items-center gap-3 rounded-[14px] border border-hairline bg-[var(--hover)] px-4 py-2 text-[0.86rem] text-muted">
+          <Archive size={16} className="shrink-0 text-faint" />
+          <span className="flex-1">This project is archived. Everything still works; it's just hidden from the sidebar.</span>
+          <button
+            onClick={() => setArchived(project, false)}
+            className="press flex items-center gap-1.5 rounded-[9px] px-2.5 py-1 font-medium text-accent hover:bg-[var(--hover)]"
+          >
+            <ArchiveRestore size={15} /> Restore
+          </button>
+        </div>
+      )}
 
       {/* body */}
       <div className="relative flex min-h-0 flex-1 gap-4 px-6 pb-6">

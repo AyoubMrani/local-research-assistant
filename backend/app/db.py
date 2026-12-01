@@ -16,6 +16,8 @@ class Project(SQLModel, table=True):
     name: str
     description: str = ""
     color: str = "violet"          # accent used for the project card
+    archived: bool = False         # hidden from the sidebar / home grid, kept intact
+    archived_at: float = 0.0
     created_at: float = Field(default_factory=time.time)
     updated_at: float = Field(default_factory=time.time)
 
@@ -119,6 +121,10 @@ def _migrate() -> None:
                 con.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
 
     with engine.begin() as con:
+        add_columns(con, "project", {
+            "archived": "BOOLEAN NOT NULL DEFAULT 0",
+            "archived_at": "FLOAT NOT NULL DEFAULT 0",
+        })
         add_columns(con, "source", {
             "summary": "VARCHAR NOT NULL DEFAULT ''",
             "summary_status": "VARCHAR NOT NULL DEFAULT ''",

@@ -1,0 +1,30 @@
+[package]
+name = "phd-assistant"
+version = "0.1.0"
+description = "PhD Assistant — local research assistant"
+authors = ["PhD Assistant"]
+license = ""
+repository = ""
+edition = "2024"
+rust-version = "1.92"
+
+[lib]
+name = "app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.8.0" }
+
+[dependencies]
+serde_json = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+log = "0.4"
+tauri = { version = "2.13.0" }
+tauri-plugin-log = "2"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

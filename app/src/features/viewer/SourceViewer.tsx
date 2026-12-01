@@ -6,7 +6,7 @@ import { Glass, IconButton } from "../../components/ui";
 import { TranscriptView } from "./TranscriptView";
 
 export function SourceViewer({ at, onClose, compact }: { at: OpenSource; onClose: () => void; compact?: boolean }) {
-  const { data: src } = useQuery({ queryKey: ["source", at.id], queryFn: () => fetch(`/api/sources/${at.id}`).then((r) => r.json()) });
+  const { data: src } = useQuery({ queryKey: ["source", at.id], queryFn: () => api.source(at.id) });
 
   return (
     <Glass className="flex h-full flex-col overflow-hidden rounded-[var(--radius-xl)]">

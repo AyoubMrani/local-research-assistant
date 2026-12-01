@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Source, Status } from "./api";
+import { API_BASE } from "./env";
 import { useNav } from "./store";
 
 /** Subscribe to backend Server-Sent Events and keep the query cache live. */
@@ -9,7 +10,7 @@ export function useLiveEvents() {
   const setStatus = useNav((s) => s.setStatus);
 
   useEffect(() => {
-    const es = new EventSource("/api/events");
+    const es = new EventSource(`${API_BASE}/api/events`);
 
     es.addEventListener("status", (e) => setStatus(JSON.parse((e as MessageEvent).data) as Status));
 
@@ -37,7 +38,7 @@ export function useLiveEvents() {
 
     // Poll status occasionally too (LLM up/down, VRAM).
     const t = setInterval(() => {
-      fetch("/api/status").then((r) => r.json()).then(setStatus).catch(() => {});
+      fetch(`${API_BASE}/api/status`).then((r) => r.json()).then(setStatus).catch(() => {});
     }, 5000);
 
     return () => {

@@ -11,7 +11,7 @@ export function Home({ onNewProject }: { onNewProject: () => void }) {
   const openProject = useNav((s) => s.openProject);
 
   return (
-    <div className="scroll-y h-full px-10 py-10">
+    <div className="scroll-y h-full px-10 py-10 [[data-tauri=true]_&]:pt-4">
       <motion.header initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={spring} className="mb-9">
         <p className="mb-1 text-[0.82rem] font-semibold uppercase tracking-[0.14em] text-accent">Research workspace</p>
         <h1 className="text-[2.4rem] font-bold leading-tight tracking-[-0.03em]">Your research, kept local.</h1>

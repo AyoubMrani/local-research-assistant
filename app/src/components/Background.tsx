@@ -11,7 +11,7 @@ export function Background() {
         style={{
           top: "-20%",
           left: "-10%",
-          background: "radial-gradient(circle, var(--accent), transparent 65%)",
+          background: "radial-gradient(circle, var(--accent), transparent 70%)",
           animation: `drift-a ${dur}s ease-in-out infinite`,
         }}
       />
@@ -20,7 +20,7 @@ export function Background() {
         style={{
           bottom: "-25%",
           right: "-15%",
-          background: "radial-gradient(circle, color-mix(in oklab, var(--accent) 40%, #40c8e0), transparent 65%)",
+          background: "radial-gradient(circle, color-mix(in oklab, var(--accent) 40%, #40c8e0), transparent 70%)",
           animation: `drift-b ${dur * 1.3}s ease-in-out infinite`,
         }}
       />
@@ -31,7 +31,7 @@ export function Background() {
           left: "35%",
           width: "40vmax",
           height: "40vmax",
-          background: "radial-gradient(circle, color-mix(in oklab, var(--accent) 50%, #ff375f), transparent 65%)",
+          background: "radial-gradient(circle, color-mix(in oklab, var(--accent) 50%, #ff375f), transparent 70%)",
           animation: `drift-c ${dur * 1.6}s ease-in-out infinite`,
           opacity: "calc(var(--blob-opacity) * 0.7)",
         }}

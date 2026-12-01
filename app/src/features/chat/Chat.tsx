@@ -67,7 +67,10 @@ export function Chat({ projectId }: { projectId: string }) {
 
   return (
     <div className="relative flex h-full flex-col">
-      <div className="scroll-y flex-1">
+      <div
+        className="scroll-y flex-1"
+        style={{ maskImage: "linear-gradient(to bottom, black calc(100% - 170px), transparent calc(100% - 50px))" }}
+      >
         <div className="mx-auto flex max-w-[820px] flex-col gap-6 px-4 pt-2 pb-40">
           {empty && <Welcome onPick={send} />}
           {messages.map((m) => (m.role === "user" ? <UserBubble key={m.id} text={m.content} /> : <Answer key={m.id} m={m} />))}
@@ -87,10 +90,7 @@ export function Chat({ projectId }: { projectId: string }) {
       </div>
 
       {/* floating composer */}
-      <div
-        className="pointer-events-none absolute inset-x-0 bottom-0 px-4 pt-12 pb-2"
-        style={{ background: "linear-gradient(to top, var(--bg) 30%, color-mix(in oklab, var(--bg) 70%, transparent) 65%, transparent)" }}
-      >
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 px-4 pb-2">
         <Glass strong className="pointer-events-auto mx-auto max-w-[820px] rounded-[24px] p-2">
           <form
             className="flex items-end gap-2"

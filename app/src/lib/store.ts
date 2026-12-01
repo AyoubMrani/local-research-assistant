@@ -21,6 +21,7 @@ export type Settings = {
   fontScale: number;  // 0.9 … 1.2
   reduceTransparency: boolean;
   reduceMotion: boolean;
+  windowGlass: boolean; // desktop only: see-through Windows 11 Mica window
 };
 
 const DEFAULTS: Settings = {
@@ -31,6 +32,7 @@ const DEFAULTS: Settings = {
   fontScale: 1,
   reduceTransparency: false,
   reduceMotion: false,
+  windowGlass: true,
 };
 
 // localStorage can throw (private mode, blocked storage): fall back to memory.

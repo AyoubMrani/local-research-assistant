@@ -81,6 +81,16 @@ def get_status():
     return status()
 
 
+@app.post("/api/shutdown")
+def shutdown():
+    """Called by the desktop shell on exit: stop the LLM server, then exit the process."""
+    import os
+    from llm import server
+    server.stop()
+    threading.Timer(0.3, lambda: os._exit(0)).start()
+    return {"ok": True}
+
+
 @app.get("/api/events")
 async def stream_events(request: Request):
     q = events.subscribe()

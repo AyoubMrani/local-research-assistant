@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#a78bfa"/>
+      <stop offset="0.55" stop-color="#7c3aed"/>
+      <stop offset="1" stop-color="#2563eb"/>
+    </linearGradient>
+    <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.45"/>
+      <stop offset="0.45" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect x="64" y="64" width="896" height="896" rx="210" fill="url(#bg)"/>
+  <rect x="64" y="64" width="896" height="896" rx="210" fill="url(#gloss)"/>
+  <rect x="66" y="66" width="892" height="892" rx="208" fill="none" stroke="#ffffff" stroke-opacity="0.35" stroke-width="4"/>
+  <path d="M470 250 C495 400 540 445 690 470 C540 495 495 540 470 690 C445 540 400 495 250 470 C400 445 445 400 470 250 Z" fill="#ffffff"/>
+  <path d="M700 230 C710 290 730 310 790 320 C730 330 710 350 700 410 C690 350 670 330 610 320 C670 310 690 290 700 230 Z" fill="#ffffff" fill-opacity="0.85"/>
+  <path d="M690 600 C697 640 710 653 750 660 C710 667 697 680 690 720 C683 680 670 667 630 660 C670 653 683 640 690 600 Z" fill="#ffffff" fill-opacity="0.7"/>
+</svg>

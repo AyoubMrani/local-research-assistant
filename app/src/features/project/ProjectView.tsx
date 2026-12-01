@@ -16,7 +16,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
   return (
     <div className="flex h-full flex-col">
       {/* header */}
-      <header className="flex items-center gap-4 px-8 pt-6 pb-4">
+      <header className="flex items-center gap-4 px-8 pt-6 pb-4 [[data-tauri=true]_&]:pt-1">
         <div className="size-3 rounded-full" style={{ background: color, boxShadow: `0 0 12px ${color}` }} />
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-[1.55rem] font-bold tracking-[-0.025em]">{project?.name ?? " "}</h1>

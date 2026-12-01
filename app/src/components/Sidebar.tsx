@@ -11,7 +11,7 @@ export function Sidebar({ onNewProject }: { onNewProject: () => void }) {
   const { projectId, openProject, goHome, setSettingsOpen, status } = useNav();
 
   return (
-    <aside className="glass relative z-10 m-3 mr-0 flex w-[248px] shrink-0 flex-col rounded-[var(--radius-xl)]">
+    <aside className="glass relative z-10 m-3 mr-0 flex [[data-tauri=true]_&]:mt-0 w-[248px] shrink-0 flex-col rounded-[var(--radius-xl)]">
       {/* brand */}
       <div className="flex items-center gap-2.5 px-5 pt-5 pb-4">
         <div className="grid size-9 place-items-center rounded-[11px] bg-accent text-white shadow-[0_6px_18px_-4px_var(--accent),inset_0_1px_0_rgb(255_255_255/0.35)]">

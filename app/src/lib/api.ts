@@ -1,3 +1,5 @@
+import { API_BASE } from "./env";
+
 export type Project = {
   id: string;
   name: string;
@@ -72,7 +74,7 @@ export type Message = {
 export type Status = { llm: "stopped" | "starting" | "ready"; warm: boolean; busy: boolean; vram_mb: number };
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
-  const r = await fetch(path, init);
+  const r = await fetch(API_BASE + path, init);
   if (!r.ok) {
     let detail = r.statusText;
     try {
@@ -107,11 +109,12 @@ export const api = {
   },
   deleteSource: (id: string) => req(`/api/sources/${id}`, { method: "DELETE" }),
   retrySource: (id: string) => req(`/api/sources/${id}/retry`, { method: "POST" }),
+  source: (id: string) => req<Source>(`/api/sources/${id}`),
   transcript: (id: string) => req<Transcript>(`/api/sources/${id}/transcript`),
   renameSpeakers: (id: string, names: Record<string, string>) =>
     req(`/api/sources/${id}/speakers`, json("PATCH", names)),
-  mediaUrl: (id: string) => `/api/sources/${id}/media`,
-  fileUrl: (id: string, page?: number) => `/api/sources/${id}/file${page && page > 0 ? `#page=${page}` : ""}`,
+  mediaUrl: (id: string) => `${API_BASE}/api/sources/${id}/media`,
+  fileUrl: (id: string, page?: number) => `${API_BASE}/api/sources/${id}/file${page && page > 0 ? `#page=${page}` : ""}`,
 
   messages: (pid: string) => req<Message[]>(`/api/projects/${pid}/messages`),
   clearMessages: (pid: string) => req(`/api/projects/${pid}/messages`, { method: "DELETE" }),
@@ -129,7 +132,7 @@ export async function streamChat(
   },
   signal?: AbortSignal,
 ) {
-  const r = await fetch(`/api/projects/${pid}/chat`, { ...json("POST", body), signal });
+  const r = await fetch(`${API_BASE}/api/projects/${pid}/chat`, { ...json("POST", body), signal });
   if (!r.ok || !r.body) throw new Error(`Chat failed (${r.status})`);
   const reader = r.body.getReader();
   const dec = new TextDecoder();

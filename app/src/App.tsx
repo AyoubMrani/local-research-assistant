@@ -1,11 +1,16 @@
+import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
+import { Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Background } from "./components/Background";
 import { Sidebar } from "./components/Sidebar";
+import { TitleBar } from "./components/TitleBar";
 import { Home } from "./features/home/Home";
 import { NewProjectModal } from "./features/home/NewProjectModal";
 import { ProjectView } from "./features/project/ProjectView";
 import { SettingsModal } from "./features/settings/Settings";
+import { api } from "./lib/api";
+import { isDesktop } from "./lib/env";
 import { useLiveEvents } from "./lib/events";
 import { ACCENTS, useNav, useSettings } from "./lib/store";
 
@@ -18,28 +23,63 @@ function useApplyAppearance() {
     const apply = () => {
       const theme = s.theme === "auto" ? (mq.matches ? "dark" : "light") : s.theme;
       root.dataset.theme = theme;
+      root.dataset.tauri = String(isDesktop);
+      root.dataset.mica = String(isDesktop && s.windowGlass);
       root.dataset.reduceTransparency = String(s.reduceTransparency);
       root.dataset.reduceMotion = String(s.reduceMotion);
       root.style.setProperty("--accent", ACCENTS[s.accent]);
       root.style.setProperty("--glass-intensity", String(s.glass));
       root.style.setProperty("--bg-vivid", String(s.vivid));
       root.style.setProperty("--font-scale", String(s.fontScale));
+      if (isDesktop) {
+        // Make the native Mica material match the app theme.
+        import("@tauri-apps/api/window").then(({ getCurrentWindow }) =>
+          getCurrentWindow().setTheme(s.theme === "auto" ? null : theme).catch(() => {}),
+        );
+      }
     };
     apply();
     mq.addEventListener("change", apply);
     return () => mq.removeEventListener("change", apply);
-  }, [s.theme, s.accent, s.glass, s.vivid, s.fontScale, s.reduceTransparency, s.reduceMotion]);
+  }, [s.theme, s.accent, s.glass, s.vivid, s.fontScale, s.reduceTransparency, s.reduceMotion, s.windowGlass]);
 }
 
 export default function App() {
   useApplyAppearance();
+  // The engine can take ~20–40 s to start (loading AI libraries): show a splash until it answers.
+  const { isSuccess: engineUp } = useQuery({
+    queryKey: ["engine-ping"],
+    queryFn: api.status,
+    retry: true,
+    retryDelay: 1000,
+    staleTime: Infinity,
+  });
+
+  return (
+    <div className="relative flex h-screen w-screen flex-col overflow-hidden">
+      <Background />
+      <TitleBar />
+      <AnimatePresence mode="wait">
+        {engineUp ? (
+          <motion.div key="app" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex min-h-0 flex-1">
+            <Workspace />
+          </motion.div>
+        ) : (
+          <motion.div key="splash" exit={{ opacity: 0 }} className="flex min-h-0 flex-1">
+            <Splash />
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+function Workspace() {
   useLiveEvents();
   const projectId = useNav((s) => s.projectId);
   const [newOpen, setNewOpen] = useState(false);
-
   return (
-    <div className="relative flex h-screen w-screen overflow-hidden">
-      <Background />
+    <>
       <Sidebar onNewProject={() => setNewOpen(true)} />
       <main className="relative z-10 min-w-0 flex-1">
         <AnimatePresence mode="wait">
@@ -57,6 +97,24 @@ export default function App() {
       </main>
       <NewProjectModal open={newOpen} onClose={() => setNewOpen(false)} />
       <SettingsModal />
+    </>
+  );
+}
+
+function Splash() {
+  return (
+    <div className="relative z-10 flex flex-1 flex-col items-center justify-center gap-5 pb-16">
+      <motion.div
+        animate={{ scale: [1, 1.06, 1] }}
+        transition={{ duration: 2.4, repeat: Infinity, ease: "easeInOut" }}
+        className="grid size-20 place-items-center rounded-[24px] bg-accent text-white shadow-[0_16px_50px_-10px_var(--accent),inset_0_1px_0_rgb(255_255_255/0.35)]"
+      >
+        <Sparkles size={36} />
+      </motion.div>
+      <div className="text-center">
+        <h1 className="text-[1.6rem] font-bold tracking-[-0.025em]">PhD Assistant</h1>
+        <p className="shimmer mt-1 font-medium">Starting your local research engine…</p>
+      </div>
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import clsx from "clsx";
 import { Check, Monitor, Moon, Sun } from "lucide-react";
 import type { ReactNode } from "react";
+import { isDesktop } from "../../lib/env";
 import { ACCENTS, type Accent, useNav, useSettings } from "../../lib/store";
 import { Button, Modal, Segmented, Slider, Toggle } from "../../components/ui";
 
@@ -51,6 +52,11 @@ export function SettingsModal() {
         <Row label="Reduce transparency" hint="Solid panels — lighter on the GPU and battery">
           <Toggle checked={s.reduceTransparency} onChange={(v) => s.set({ reduceTransparency: v })} />
         </Row>
+        {isDesktop && (
+          <Row label="Window glass (Mica)" hint="See your desktop softly through the window — Windows 11 material">
+            <Toggle checked={s.windowGlass} onChange={(v) => s.set({ windowGlass: v })} />
+          </Row>
+        )}
         <Row label="Reduce motion">
           <Toggle checked={s.reduceMotion} onChange={(v) => s.set({ reduceMotion: v })} />
         </Row>

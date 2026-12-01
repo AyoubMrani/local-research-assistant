@@ -19,3 +19,4 @@ app/src-tauri/target/
 # Secrets
 .env
 *.env
+app/src-tauri/gen/

@@ -1,13 +1,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowDown, ArrowUp, Brain, ChevronDown, Gauge, FileText, Mic, PanelLeftOpen, Search, ShieldAlert, ShieldCheck, Sparkles, Square, SquarePen } from "lucide-react";
+import { ArrowDown, ArrowUp, BookText, Brain, ChevronDown, Gauge, Check, FileText, Globe, Mic, NotebookPen, PanelLeftOpen, Search, ShieldAlert, ShieldCheck, Sparkles, Square, SquarePen } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import { api, type Checks, type Citation, type Conversation, type Message, streamChat } from "../../lib/api";
 import { useNav, useSettings } from "../../lib/store";
 import { Glass, ProgressBar, fractionFrom, spring } from "../../components/ui";
+import { Markdown } from "../../components/Markdown";
 import { CitePill, citeLabel } from "./CitationHover";
 import { ConversationList } from "./ConversationList";
 
@@ -46,6 +45,7 @@ export function Chat({ projectId }: { projectId: string }) {
   });
   const [input, setInput] = useState("");
   const [think, setThink] = useState(false);
+  const [assist, setAssist] = useState(false);
   const [pending, setPending] = useState<Pending | null>(null);
   const [error, setError] = useState("");
   const abortRef = useRef<AbortController | null>(null);
@@ -119,7 +119,7 @@ export function Chat({ projectId }: { projectId: string }) {
     try {
       await streamChat(
         id,
-        { question, think },
+        { question, think, assist },
         {
           status: (status) => setPending((p = { ...p, status })),
           sources: (sources) => setPending((p = { ...p, sources, status: "Writing…" })),
@@ -254,6 +254,21 @@ export function Chat({ projectId }: { projectId: string }) {
             />
             <button
               type="button"
+              onClick={() => setAssist(!assist)}
+              title={
+                assist
+                  ? "General knowledge is ON: the assistant can also answer from its own knowledge (e.g. write code, explain a concept), and still cites your sources when relevant."
+                  : "Sources only: the assistant answers strictly from this project's sources. Turn on to also allow general knowledge."
+              }
+              className={clsx(
+                "press flex h-10 items-center gap-1.5 rounded-full px-3 text-[0.82rem] font-medium",
+                assist ? "bg-[color-mix(in_oklab,var(--accent)_18%,transparent)] text-accent" : "text-muted hover:bg-[var(--hover)]",
+              )}
+            >
+              {assist ? <Globe size={16} /> : <BookText size={16} />} {assist ? "General" : "Sources"}
+            </button>
+            <button
+              type="button"
               onClick={() => setThink(!think)}
               title="Deep reasoning: slower, more careful answers"
               className={clsx(
@@ -275,7 +290,9 @@ export function Chat({ projectId }: { projectId: string }) {
           </form>
         </Glass>
         <p className="pointer-events-auto mx-auto max-w-[820px] px-3 pt-1.5 text-[0.72rem] text-faint">
-          Answers come only from this project's sources and run fully on this computer.
+          {assist
+            ? "General knowledge is on — the assistant may answer beyond your sources. It still cites them when relevant. Runs fully on this computer."
+            : "Answers come only from this project's sources and run fully on this computer."}
         </p>
       </div>
     </div>
@@ -385,8 +402,8 @@ function Answer({
         )}
         {m.content && (
           <div className="prose-chat">
-            <ReactMarkdown
-              remarkPlugins={[remarkGfm]}
+            <Markdown
+              text={withCitationLinks(m.content) + (streaming ? " ▍" : "")}
               components={{
                 a: ({ href, children }) => {
                   const n = href?.startsWith("#cite-") ? Number(href.slice(6)) : NaN;
@@ -394,17 +411,11 @@ function Answer({
                   if (!Number.isNaN(n)) return <CitePill n={n} c={c} weak={weak.has(n)} onOpen={open} />;
                   return <a href={href} target="_blank" rel="noreferrer" className="text-accent underline">{children}</a>;
                 },
-                table: ({ children }) => (
-                  <div className="table-wrap">
-                    <table>{children}</table>
-                  </div>
-                ),
               }}
-            >
-              {withCitationLinks(m.content) + (streaming ? " ▍" : "")}
-            </ReactMarkdown>
+            />
           </div>
         )}
+        {m.content && !streaming && m.id !== "pending" && <SaveAsNote m={m} />}
         {m.sources.length > 0 && !streaming && (
           <div className="mt-2">
             <div className="flex items-center gap-3">
@@ -442,6 +453,43 @@ function Answer({
   );
 }
 
+
+/** Save an assistant answer as a project note, keeping its citations. */
+function SaveAsNote({ m }: { m: Message }) {
+  const qc = useQueryClient();
+  const projectId = useNav((s) => s.projectId);
+  const [state, setState] = useState<"idle" | "saving" | "done">("idle");
+  if (!projectId) return null;
+  const save = async () => {
+    setState("saving");
+    try {
+      const firstLine = m.content.replace(/[#*>`]/g, "").split("\n").find((l) => l.trim());
+      await api.createNote(projectId, {
+        title: (firstLine || "Saved from chat").slice(0, 80),
+        body: m.content,
+        origin: "assistant",
+        color: "#40c8e0",
+        sources: m.sources,
+      });
+      qc.invalidateQueries({ queryKey: ["notes", projectId] });
+      setState("done");
+      setTimeout(() => setState("idle"), 1600);
+    } catch {
+      setState("idle");
+    }
+  };
+  return (
+    <button
+      onClick={save}
+      disabled={state !== "idle"}
+      className="press mt-1.5 flex items-center gap-1.5 rounded-[9px] px-2 py-1 text-[0.78rem] font-medium text-faint hover:bg-[var(--hover)] hover:text-fg"
+      title="Save this answer as a note (keeps its citations)"
+    >
+      {state === "done" ? <Check size={13} /> : <NotebookPen size={13} />}
+      {state === "done" ? "Saved to Notes" : state === "saving" ? "Saving…" : "Save as note"}
+    </button>
+  );
+}
 
 function CheckBadge({ checks }: { checks: Checks }) {
   const allOk = checks.weak.length === 0;

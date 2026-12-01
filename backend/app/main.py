@@ -16,7 +16,7 @@ from sqlmodel import select
 from core.gpu import setup_cuda_dlls
 
 from . import coding, events, exports, jobs, setup, storage
-from .db import Code, Conversation, Excerpt, Memory, Message, Project, Source, init_db, session
+from .db import Code, Conversation, Excerpt, Memory, Message, Note, Project, Source, init_db, session
 
 setup_cuda_dlls()
 
@@ -72,7 +72,7 @@ app.include_router(exports.router)
 
 # ------------------------------------------------------------------ status / events
 def status() -> dict:
-    from core.gpu import vram_used_mb
+    from core.gpu import info, vram_used_mb
     from llm import server
     up = server.is_up()
     if up:
@@ -80,9 +80,11 @@ def status() -> dict:
     elif STATE["llm"] == "ready":
         STATE["llm"] = "stopped"
     from . import setup
+    gpu = info()
     return {"llm": STATE["llm"], "warm": STATE["warm"], "busy": jobs.busy(),
             "vram_mb": vram_used_mb(), "setup_ready": setup.ready(),
-            "gpu_warning": server.GPU_NOTE.get("warning") if up else None}
+            "gpu_warning": server.GPU_NOTE.get("warning") if up else None,
+            "gpu_name": gpu["name"], "gpu_cuda": gpu["cuda"], "gpu_total_mb": gpu["total_mb"]}
 
 
 @app.post("/api/llm/unload")
@@ -499,6 +501,7 @@ def get_file(sid: str):
 class ChatIn(BaseModel):
     question: str
     think: bool = False
+    assist: bool = False           # allow general knowledge, not only the project's sources
     source_ids: list[str] | None = None
 
 
@@ -635,6 +638,9 @@ def chat(cid: str, body: ChatIn):
             with session() as s:
                 project_sources = [x.model_dump() for x in
                                    s.exec(select(Source).where(Source.project_id == pid)).all()]
+                note_rows = s.exec(select(Note).where(Note.project_id == pid,
+                                                      Note.include_in_chat == True)).all()  # noqa: E712
+            notes_ctx = [f"{n.title}: {n.body}"[:1500] for n in note_rows]
             plan = tools.route(body.question, hist, project_sources)
             by_id = {x["id"]: x for x in project_sources}
 
@@ -688,8 +694,11 @@ def chat(cid: str, body: ChatIn):
                 answer = ""
                 if body.think:
                     yield sse("status", {"text": "Thinking carefully…"})
+                if notes_ctx:
+                    yield sse("notes_used", {"count": len(notes_ctx)})
                 for kind, tok in chat_stream_with_reasoning(
-                        build_messages(body.question, found, memory=remembered, history=hist), think=body.think):
+                        build_messages(body.question, found, memory=remembered, history=hist,
+                                       notes=notes_ctx, assist=body.assist), think=body.think):
                     if kind == "reasoning":
                         yield sse("reasoning", {"t": tok})
                     else:
@@ -810,3 +819,102 @@ def delete_memory(mid: str):
     from rag import memory
     memory.delete(mid)
     return {"ok": True}
+
+
+# ------------------------------------------------------------------ notes
+def _note_payload(n: Note) -> dict:
+    d = n.model_dump()
+    d["sources"] = json.loads(n.sources_json or "[]")
+    d.pop("sources_json", None)
+    return d
+
+
+class NoteIn(BaseModel):
+    title: str = "Untitled note"
+    body: str = ""
+    color: str = "#8b5cf6"
+    include_in_chat: bool = False
+    origin: str = "user"
+    sources: list[dict] | None = None   # kept when saving a chat answer as a note
+
+
+@app.get("/api/projects/{pid}/notes")
+def list_notes(pid: str):
+    with session() as s:
+        ns = s.exec(select(Note).where(Note.project_id == pid)
+                    .order_by(Note.updated_at.desc())).all()
+    return [_note_payload(n) for n in ns]
+
+
+@app.post("/api/projects/{pid}/notes")
+def create_note(pid: str, body: NoteIn):
+    n = Note(project_id=pid, title=body.title.strip()[:120] or "Untitled note",
+             body=body.body, color=body.color, include_in_chat=body.include_in_chat,
+             origin="assistant" if body.origin == "assistant" else "user",
+             sources_json=json.dumps(body.sources or [], ensure_ascii=False))
+    with session() as s:
+        s.add(n)
+        s.commit()
+        s.refresh(n)
+    return _note_payload(n)
+
+
+@app.patch("/api/notes/{nid}")
+def update_note(nid: str, body: dict):
+    with session() as s:
+        n = s.get(Note, nid)
+        if not n:
+            raise HTTPException(404)
+        for k in ("title", "body", "color", "include_in_chat"):
+            if k in body:
+                setattr(n, k, body[k].strip()[:120] if k == "title" and isinstance(body[k], str) else body[k])
+        if not n.title:
+            n.title = "Untitled note"
+        n.updated_at = time.time()
+        s.add(n)
+        s.commit()
+        s.refresh(n)
+    return _note_payload(n)
+
+
+@app.delete("/api/notes/{nid}")
+def delete_note(nid: str):
+    with session() as s:
+        n = s.get(Note, nid)
+        if n:
+            s.delete(n)
+            s.commit()
+    return {"ok": True}
+
+
+class NoteGenIn(BaseModel):
+    topic: str
+    source_ids: list[str] | None = None
+    include_in_chat: bool = False
+
+
+@app.post("/api/projects/{pid}/notes/generate")
+def generate_note(pid: str, body: NoteGenIn):
+    """Let the assistant write a titled, cited note about a topic, saved to the project."""
+    from rag import make_note
+    if not body.topic.strip():
+        raise HTTPException(400, "Give the note a topic.")
+    with jobs.gpu_lock:
+        _ensure_llm()
+        where = None
+        if body.source_ids:
+            ids = ",".join(f"'{x}'" for x in body.source_ids if x.isalnum())
+            if ids:
+                where = f"source_id IN ({ids})"
+        try:
+            out = make_note.generate(pid, body.topic.strip(), where=where)
+        except Exception as e:
+            raise HTTPException(500, f"Could not generate the note: {e}")
+    n = Note(project_id=pid, title=out["title"], body=out["body"], origin="assistant",
+             color="#40c8e0", include_in_chat=body.include_in_chat,
+             sources_json=json.dumps(out["sources"], ensure_ascii=False))
+    with session() as s:
+        s.add(n)
+        s.commit()
+        s.refresh(n)
+    return _note_payload(n)

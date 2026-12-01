@@ -39,7 +39,13 @@ moment or page** it used. Nothing is uploaded anywhere — every model runs on y
 - Several conversations per project, follow-up questions understood in context
 - **Long-term memory** of your research question, participants and preferences (viewable and editable)
 - Can summarize whole sources or start transcriptions when you ask it to
-- Uses tables for comparisons
+- Uses tables for comparisons; renders code in copyable code blocks
+- **General-knowledge mode** (optional): a toggle lets the assistant also answer beyond your sources (explain a concept, write code) while still citing sources when relevant
+
+**Notes**
+- A notes panel in every project (a tab, plus a dock reachable from any screen): write notes with a name and color
+- Switch a note on to feed it to the assistant on every question
+- The assistant can generate titled notes with numbered citations to the exact moment or page; save any answer as a note
 
 **Qualitative coding**
 - Select text in a transcript and tag it with a theme; AI-suggested themes

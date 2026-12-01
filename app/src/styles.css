@@ -6,7 +6,8 @@
 :root {
   /* user-controlled (Settings → Appearance) */
   --accent: #8b5cf6;
-  --glass-intensity: 1;     /* 0 … 1.5 */
+  --glass-intensity: 1;     /* 0 … 1.5 : blur strength */
+  --glass-opacity: 1;       /* 1 solid … 0.25 see-through : panel alpha multiplier */
   --bg-vivid: 0.6;          /* 0 … 1   */
   --font-scale: 1;
 
@@ -15,8 +16,8 @@
   --fg: #0b0b14;
   --fg-muted: rgb(11 11 20 / 0.58);
   --fg-faint: rgb(11 11 20 / 0.38);
-  --glass-bg: rgb(255 255 255 / calc(0.38 + 0.25 * (1.5 - var(--glass-intensity))));
-  --glass-bg-strong: rgb(255 255 255 / 0.72);
+  --glass-bg: rgb(255 255 255 / clamp(0.05, calc((0.38 + 0.25 * (1.5 - var(--glass-intensity))) * var(--glass-opacity)), 0.95));
+  --glass-bg-strong: rgb(255 255 255 / clamp(0.4, calc(0.72 * var(--glass-opacity)), 0.95));
   --glass-border: rgb(255 255 255 / 0.65);
   --glass-inner: rgb(255 255 255 / 0.9);
   --glass-shadow: 0 10px 40px -12px rgb(30 30 60 / 0.22), 0 2px 6px rgb(30 30 60 / 0.06);
@@ -37,8 +38,8 @@
   --fg: #f4f4fa;
   --fg-muted: rgb(244 244 250 / 0.62);
   --fg-faint: rgb(244 244 250 / 0.38);
-  --glass-bg: rgb(28 28 40 / calc(0.32 + 0.22 * (1.5 - var(--glass-intensity))));
-  --glass-bg-strong: rgb(34 34 48 / 0.78);
+  --glass-bg: rgb(28 28 40 / clamp(0.05, calc((0.32 + 0.22 * (1.5 - var(--glass-intensity))) * var(--glass-opacity)), 0.95));
+  --glass-bg-strong: rgb(34 34 48 / clamp(0.4, calc(0.78 * var(--glass-opacity)), 0.96));
   --glass-border: rgb(255 255 255 / 0.1);
   --glass-inner: rgb(255 255 255 / 0.14);
   --glass-shadow: 0 20px 60px -20px rgb(0 0 0 / 0.7), 0 2px 8px rgb(0 0 0 / 0.3);
@@ -183,6 +184,15 @@ textarea.input { height: auto; }
 .prose-chat h1, .prose-chat h2, .prose-chat h3 { font-weight: 700; margin: 0.9em 0 0.35em; letter-spacing: -0.01em; }
 .prose-chat h1 { font-size: 1.25em; } .prose-chat h2 { font-size: 1.12em; } .prose-chat h3 { font-size: 1.02em; }
 .prose-chat blockquote { border-left: 3px solid var(--accent); padding-left: 0.8em; color: var(--fg-muted); margin: 0.6em 0; }
-.prose-chat code { font-size: 0.9em; background: var(--hover); padding: 0.1em 0.35em; border-radius: 6px; }
+.prose-chat :not(pre) > code { font-size: 0.9em; background: var(--hover); padding: 0.1em 0.35em; border-radius: 6px; font-family: ui-monospace, "Cascadia Code", "Consolas", monospace; }
+
+/* fenced code blocks (rendered by the CodeBlock component, with a header + copy button) */
+.code-block { margin: 0.7em 0; border-radius: 14px; border: 1px solid var(--hairline); background: color-mix(in oklab, var(--fg) 4%, var(--solid-bg)); overflow: hidden; }
+.code-block-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.3rem 0.4rem 0.3rem 0.85rem; border-bottom: 1px solid var(--hairline); background: color-mix(in oklab, var(--fg) 4%, transparent); }
+.code-block-lang { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--fg-faint); }
+.code-block pre { margin: 0; padding: 0.85rem 1rem; overflow-x: auto; font-size: 0.86em; line-height: 1.55; }
+.code-block pre code { font-family: ui-monospace, "Cascadia Code", "Consolas", monospace; background: none; padding: 0; white-space: pre; }
+.code-copy { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.74rem; font-weight: 500; padding: 0.25rem 0.55rem; border-radius: 8px; color: var(--fg-muted); }
+.code-copy:hover { background: var(--hover); color: var(--fg); }
 .prose-chat table { border-collapse: collapse; margin: 0.6em 0; font-size: 0.92em; }
 .prose-chat th, .prose-chat td { border: 1px solid var(--hairline); padding: 0.35em 0.6em; }

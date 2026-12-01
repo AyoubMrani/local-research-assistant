@@ -88,6 +88,22 @@ class Message(SQLModel, table=True):
     created_at: float = Field(default_factory=time.time)
 
 
+class Note(SQLModel, table=True):
+    """A note the user writes (or the assistant generates) inside a project.
+    Notes with include_in_chat=True are given to the assistant as extra context."""
+    id: str = Field(default_factory=new_id, primary_key=True)
+    project_id: str = Field(index=True)
+    title: str = "Untitled note"
+    body: str = ""                 # markdown; may contain [n] citations for assistant notes
+    color: str = "#8b5cf6"
+    include_in_chat: bool = False  # feed this note to the assistant on every question
+    origin: str = "user"           # user | assistant
+    sources_json: str = "[]"       # citation targets for assistant-generated notes
+    pinned_at: float = 0.0         # most-recently-touched float for ordering
+    created_at: float = Field(default_factory=time.time)
+    updated_at: float = Field(default_factory=time.time)
+
+
 class Memory(SQLModel, table=True):
     id: str = Field(default_factory=new_id, primary_key=True)
     project_id: str = Field(index=True)

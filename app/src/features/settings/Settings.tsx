@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { Check, Monitor, Moon, Sun } from "lucide-react";
+import { Check, Cpu, Monitor, Moon, Sun, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { isDesktop } from "../../lib/env";
 import { ACCENTS, type Accent, useNav, useSettings } from "../../lib/store";
@@ -43,6 +43,9 @@ export function SettingsModal() {
         <Stack label="Glass intensity" hint="How strongly panels blur what's behind them">
           <Slider value={s.glass} min={0} max={1.5} onChange={(glass) => s.set({ glass })} leftLabel="Clear" rightLabel="Frosted" />
         </Stack>
+        <Stack label="Panel transparency" hint="How much you see through panels (more transparent is lighter on the laptop's display chip)">
+          <Slider value={s.transparency} min={0} max={1} step={0.01} onChange={(transparency) => s.set({ transparency })} leftLabel="Solid" rightLabel="See-through" />
+        </Stack>
         <Stack label="Background" hint="Color and motion of the backdrop">
           <Slider value={s.vivid} onChange={(vivid) => s.set({ vivid })} leftLabel="Calm" rightLabel="Vivid" />
         </Stack>
@@ -63,11 +66,21 @@ export function SettingsModal() {
       </Section>
 
       <Section title="Local AI">
+        <Row label="Running on" hint={status?.gpu_cuda ? "The AI runs on your NVIDIA GPU (CUDA)" : "No CUDA GPU detected — the AI runs on the CPU, which is much slower"}>
+          <span className={clsx("flex items-center gap-1.5 text-sm font-medium", status?.gpu_cuda ? "text-[#30d158]" : "text-[#ff9f0a]")}>
+            {status?.gpu_cuda ? <Cpu size={14} /> : <TriangleAlert size={14} />}
+            {status?.gpu_name ?? "…"}
+          </span>
+        </Row>
         <Row label="Language model" hint="Qwen3.5 9B (abliterated) · Q4_K_M · llama.cpp">
           <span className="text-sm text-muted">{status?.llm === "ready" ? "Running" : status?.llm === "starting" ? "Starting…" : "Idle"}</span>
         </Row>
-        <Row label="GPU memory in use">
-          <span className="text-sm tabular-nums text-muted">{status && status.vram_mb > 0 ? `${(status.vram_mb / 1024).toFixed(1)} / 8 GB` : "—"}</span>
+        <Row label="Graphics memory in use">
+          <span className="text-sm tabular-nums text-muted">
+            {status && status.vram_mb > 0
+              ? `${(status.vram_mb / 1024).toFixed(1)}${status.gpu_total_mb ? ` / ${(status.gpu_total_mb / 1024).toFixed(0)}` : ""} GB`
+              : "—"}
+          </span>
         </Row>
       </Section>
 

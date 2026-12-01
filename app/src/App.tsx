@@ -33,6 +33,8 @@ function useApplyAppearance() {
       root.dataset.reduceMotion = String(s.reduceMotion);
       root.style.setProperty("--accent", ACCENTS[s.accent]);
       root.style.setProperty("--glass-intensity", String(s.glass));
+      // Panel transparency: 0 = solid, 1 = very see-through (multiplies the panel's alpha).
+      root.style.setProperty("--glass-opacity", String(1 - 0.75 * s.transparency));
       root.style.setProperty("--bg-vivid", String(s.vivid));
       root.style.setProperty("--font-scale", String(s.fontScale));
       if (isDesktop) {
@@ -45,7 +47,7 @@ function useApplyAppearance() {
     apply();
     mq.addEventListener("change", apply);
     return () => mq.removeEventListener("change", apply);
-  }, [s.theme, s.accent, s.glass, s.vivid, s.fontScale, s.reduceTransparency, s.reduceMotion, s.windowGlass]);
+  }, [s.theme, s.accent, s.glass, s.transparency, s.vivid, s.fontScale, s.reduceTransparency, s.reduceMotion, s.windowGlass]);
 }
 
 export default function App() {

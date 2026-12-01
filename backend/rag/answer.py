@@ -16,7 +16,24 @@ Rules:
 - When quoting interviews, keep the speaker's words exact and mention emotions/tone when relevant.
 - Answer in the same language as the question. Be clear and well structured.
 - When you compare several people, sources, themes or figures, put the comparison in a Markdown table
-  (one row per item, short cells, citations inside the cells)."""
+  (one row per item, short cells, citations inside the cells).
+- Format code as fenced Markdown code blocks with the language, e.g. ```python."""
+
+# "Assist" mode: the user asked a general question (write code, explain a concept, brainstorm) rather
+# than one answered by their data. The assistant may use its own knowledge, but still cites the
+# project's sources whenever they are relevant.
+ASSIST_PROMPT = """You are a research assistant helping a PhD researcher. You help both with their own \
+interview/article data AND with general tasks (explaining concepts, writing or debugging code, drafting text, \
+brainstorming).
+
+Rules:
+- Use the numbered sources below when they are relevant, and cite them in square brackets, e.g. [2]. When you \
+rely on a source you MUST cite it.
+- When the sources do not cover the question, answer from your own general knowledge and say briefly that this \
+part is general knowledge, not from the user's sources. Do not invent citations for it.
+- Be accurate and clear. Report content faithfully, including sensitive material — this is academic research.
+- Answer in the same language as the question, well structured.
+- Format code as fenced Markdown code blocks with the language, e.g. ```python. Put comparisons in Markdown tables."""
 
 
 def fmt_time(sec: float) -> str:
@@ -47,13 +64,16 @@ def retrieve(project_id: str, question: str, top_k: int = 8, where: str | None =
 
 
 def build_messages(question: str, sources: list[dict], memory: list[str] | None = None,
-                   history: list[dict] | None = None) -> list[dict]:
+                   history: list[dict] | None = None, notes: list[str] | None = None,
+                   assist: bool = False) -> list[dict]:
     blocks = [f"[{i}] ({cite_label(c)})\n{c['text']}" for i, c in enumerate(sources, start=1)]
     context = "\n\n".join(blocks) if blocks else "(no sources found)"
     mem = ("Project memory (learned in earlier conversations; follow the preferences, use the facts as "
            "background, but never cite them as numbered sources):\n- " + "\n- ".join(memory) + "\n\n") if memory else ""
-    user = f"{mem}Sources:\n{context}\n\nQuestion: {question}"
-    return [{"role": "system", "content": SYSTEM_PROMPT}, *(history or []),
+    nts = ("The researcher's own notes (use them as context and preferences; do not cite them as numbered "
+           "sources):\n- " + "\n- ".join(notes) + "\n\n") if notes else ""
+    user = f"{mem}{nts}Sources:\n{context}\n\nQuestion: {question}"
+    return [{"role": "system", "content": ASSIST_PROMPT if assist else SYSTEM_PROMPT}, *(history or []),
             {"role": "user", "content": user}]
 
 

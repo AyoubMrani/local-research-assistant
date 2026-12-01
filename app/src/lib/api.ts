@@ -114,6 +114,19 @@ export type Citation = {
   text: string;
 };
 
+export type Note = {
+  id: string;
+  project_id: string;
+  title: string;
+  body: string;
+  color: string;
+  include_in_chat: boolean;
+  origin: "user" | "assistant";
+  sources: Citation[];
+  created_at: number;
+  updated_at: number;
+};
+
 export type Conversation = {
   id: string;
   project_id: string;
@@ -160,6 +173,9 @@ export type Status = {
   vram_mb: number;
   setup_ready: boolean;
   gpu_warning?: string | null;
+  gpu_name?: string;
+  gpu_cuda?: boolean;
+  gpu_total_mb?: number;
 };
 
 export type SetupComponent = {
@@ -214,6 +230,13 @@ export const api = {
     req<Project>("/api/projects", json("POST", b)),
   updateProject: (id: string, b: Partial<Project>) => req<Project>(`/api/projects/${id}`, json("PATCH", b)),
   deleteProject: (id: string) => req(`/api/projects/${id}`, { method: "DELETE" }),
+
+  notes: (pid: string) => req<Note[]>(`/api/projects/${pid}/notes`),
+  createNote: (pid: string, b: Partial<Note>) => req<Note>(`/api/projects/${pid}/notes`, json("POST", b)),
+  updateNote: (id: string, b: Partial<Note>) => req<Note>(`/api/notes/${id}`, json("PATCH", b)),
+  deleteNote: (id: string) => req(`/api/notes/${id}`, { method: "DELETE" }),
+  generateNote: (pid: string, b: { topic: string; source_ids?: string[]; include_in_chat?: boolean }) =>
+    req<Note>(`/api/projects/${pid}/notes/generate`, json("POST", b)),
 
   sources: (pid: string) => req<Source[]>(`/api/projects/${pid}/sources`),
   upload: (pid: string, files: File[], opts: { numSpeakers?: number; transcribe: boolean; summarize: boolean }) => {
@@ -282,9 +305,10 @@ export const api = {
 /** POST /chat and parse the Server-Sent-Events stream. */
 export async function streamChat(
   cid: string,
-  body: { question: string; think: boolean },
+  body: { question: string; think: boolean; assist?: boolean },
   on: {
     status?: (text: string) => void;
+    notesUsed?: (count: number) => void;
     sources?: (s: Citation[]) => void;
     token?: (t: string) => void;
     title?: (t: string) => void;
@@ -323,6 +347,7 @@ export async function streamChat(
       else if (event === "title") on.title?.(d.title);
       else if (event === "query") on.query?.(d.query);
       else if (event === "memory_used") on.memoryUsed?.(d.items);
+      else if (event === "notes_used") on.notesUsed?.(d.count);
       else if (event === "checks") on.checks?.(d);
       else if (event === "reasoning") on.reasoning?.(d.t);
       else if (event === "done") on.done?.();

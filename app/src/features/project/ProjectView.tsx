@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Archive, ArchiveRestore, Brain, FolderOpen, MessageCircle, Tags } from "lucide-react";
+import { Archive, ArchiveRestore, Brain, FolderOpen, MessageCircle, NotebookPen, Tags } from "lucide-react";
 import { api } from "../../lib/api";
 import { projectColor, useNav } from "../../lib/store";
 import { Segmented, spring } from "../../components/ui";
@@ -9,6 +9,7 @@ import { Chat } from "../chat/Chat";
 import { CodingView } from "../coding/CodingView";
 import { Library } from "../library/Library";
 import { MemoryView } from "../memory/MemoryView";
+import { NotesView, NoteDock } from "../notes/Notes";
 import { ProjectEditor } from "./ProjectEditor";
 import { ProjectMenu, useProjectActions } from "./ProjectActions";
 import { SourceViewer } from "../viewer/SourceViewer";
@@ -44,6 +45,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
             { value: "library", label: <><FolderOpen size={15} /> Library</> },
             { value: "chat", label: <><MessageCircle size={15} /> Assistant</> },
             { value: "coding", label: <><Tags size={15} /> Themes</> },
+            { value: "notes", label: <><NotebookPen size={15} /> Notes</> },
             { value: "memory", label: <><Brain size={15} /> Memory</> },
           ]}
         />
@@ -80,6 +82,8 @@ export function ProjectView({ projectId }: { projectId: string }) {
                 <Chat projectId={projectId} />
               ) : tab === "coding" ? (
                 <CodingView projectId={projectId} />
+              ) : tab === "notes" ? (
+                <NotesView projectId={projectId} />
               ) : (
                 <MemoryView projectId={projectId} />
               )}
@@ -102,6 +106,9 @@ export function ProjectView({ projectId }: { projectId: string }) {
           )}
         </AnimatePresence>
       </div>
+
+      {/* quick notes, reachable from every tab (the Notes tab already shows them full-width) */}
+      {tab !== "notes" && <NoteDock projectId={projectId} />}
     </div>
   );
 }

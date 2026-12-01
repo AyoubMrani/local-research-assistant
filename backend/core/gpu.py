@@ -43,3 +43,23 @@ def vram_used_mb() -> int:
     except Exception:
         pass
     return -1
+
+
+_INFO: dict | None = None
+
+
+def info() -> dict:
+    """What the AI actually runs on. Cached: the torch/CUDA answer can't change while running."""
+    global _INFO
+    if _INFO is not None:
+        return _INFO
+    out = {"cuda": False, "name": "CPU", "total_mb": 0}
+    try:
+        import torch
+        if torch.cuda.is_available():
+            _, total = torch.cuda.mem_get_info()
+            out = {"cuda": True, "name": torch.cuda.get_device_name(0), "total_mb": total // (1024 * 1024)}
+    except Exception:
+        pass
+    _INFO = out
+    return out

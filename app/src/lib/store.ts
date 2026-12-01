@@ -30,6 +30,7 @@ export type Settings = {
   theme: "light" | "dark" | "auto";
   accent: Accent;
   glass: number;      // 0 … 1.5
+  transparency: number; // 0 (solid panels) … 1 (very see-through)
   vivid: number;      // 0 … 1
   fontScale: number;  // 0.9 … 1.2
   reduceTransparency: boolean;
@@ -43,6 +44,7 @@ const DEFAULTS: Settings = {
   theme: "dark",
   accent: "violet",
   glass: 1,
+  transparency: 0,
   vivid: 0.6,
   fontScale: 1,
   reduceTransparency: false,
@@ -84,7 +86,7 @@ export type OpenSource = OpenAt & { id: string; key: number };
 type Nav = {
   projectId: string | null;
   homeView: "active" | "archived"; // home page: current projects or the archive
-  tab: "library" | "chat" | "coding" | "memory";
+  tab: "library" | "chat" | "coding" | "memory" | "notes";
   open: OpenSource | null;        // source viewer
   conversationId: string | null;  // selected chat in the Assistant tab
   settingsOpen: boolean;
@@ -108,7 +110,7 @@ function readHash(): Pick<Nav, "projectId" | "homeView" | "tab" | "open" | "conv
   return {
     projectId: id,
     homeView: "active",
-    tab: chat ? "chat" : tab === "memory" ? "memory" : tab === "coding" ? "coding" : "library",
+    tab: chat ? "chat" : tab === "memory" ? "memory" : tab === "coding" ? "coding" : tab === "notes" ? "notes" : "library",
     open: tab === "library" && extra ? { id: extra, key: Date.now() } : null,
     conversationId: chat && extra ? extra : null,
   };

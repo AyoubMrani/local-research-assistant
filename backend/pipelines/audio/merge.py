@@ -12,6 +12,7 @@ class Turn:
     end: float
     speaker: str
     text: str
+    language: str | None = None
     emotion: str | None = None
     emotion_score: float = 0.0
     delivery: list[str] = field(default_factory=list)   # e.g. shouting, whispering, fast
@@ -115,6 +116,23 @@ def smooth_fragments(turns: list[Turn], max_pause: float, max_words: int = 3) ->
             out.append(t)
         turns = out
     return turns
+
+
+def add_languages(turns: list[Turn], default: str) -> None:
+    """Label each turn's language from its text (offline fastText model). Short turns inherit."""
+    from fast_langdetect import detect
+
+    prev = default
+    for t in turns:
+        lang = prev
+        if len(t.text.split()) >= 4:
+            try:
+                r = detect(t.text.replace("\n", " "), model="lite", k=1)[0]
+                if r["score"] >= 0.6:
+                    lang = r["lang"]
+            except Exception:
+                pass
+        t.language = prev = lang
 
 
 def rename_speakers_by_order(turns: list[Turn]) -> None:

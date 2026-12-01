@@ -31,6 +31,7 @@ def process(src: Path, workdir: Path, language: str | None = None,
     segments = step("Detecting speakers", diarize.diarize, audio, num_speakers=num_speakers)
     turns = merge.build_turns(words, segments)
     merge.rename_speakers_by_order(turns)
+    merge.add_languages(turns, lang)
     step("Analysing emotions", emotion.add_emotions, audio, turns)
     step("Analysing delivery", emotion.add_delivery, audio, turns)
     step("Detecting audio events", emotion.add_events, audio, turns)
@@ -39,6 +40,7 @@ def process(src: Path, workdir: Path, language: str | None = None,
         "source": str(src),
         "wav": str(wav),
         "language": lang,
+        "languages": sorted({t.language for t in turns if t.language}),
         "duration": round(duration, 1),
         "speakers": sorted({t.speaker for t in turns}),
         "timings": timings,

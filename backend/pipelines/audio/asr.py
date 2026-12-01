@@ -29,6 +29,9 @@ def transcribe(audio: np.ndarray, language: str | None = None, on_progress=None)
     segments, info = model.transcribe(
         audio,
         language=language,
+        # No language forced -> re-detect on every segment, so interviews that switch
+        # languages (FR/EN/AR…) are transcribed correctly after each switch.
+        multilingual=language is None,
         word_timestamps=True,
         vad_filter=True,
         vad_parameters={"min_silence_duration_ms": 500},

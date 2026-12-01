@@ -29,6 +29,7 @@ dependencies = [
     # Utils
     "huggingface_hub[hf_xet]>=0.26",
     "rich>=13",
+    "fast-langdetect>=1.2.0",
 ]
 
 [tool.uv]

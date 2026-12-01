@@ -46,8 +46,13 @@ Fallback plan: if the abliterated model hallucinates more, compare against offic
 ## Status
 - [x] Repo + structure, model download script, llama.cpp build (b12870, CUDA 13.5)
 - [x] Phase 0 prototypes working end-to-end (`prototypes/transcribe.py`, `prototypes/rag_chat.py`)
+- [x] Multilingual speech (per-segment language detection, per-turn labels) — tested FR→EN→AR→FR
 - [ ] Phase 0 sign-off: test a real 30-min interview with Chrome open
-- [ ] Phase 1 backend core
+- [x] Phase 1 backend core: FastAPI (port 47821), SQLite, job queue + GPU lock, SSE events, chat streaming, offline mode
+- [x] UI (browser, Vite on :5173): home, library w/ live progress, transcript player, chat w/ citations, settings
+- [ ] Tauri desktop shell (needs Rust) · memory · query rewriting · citation validation (Phase 2)
+
+Run in dev: `powershell -ExecutionPolicy Bypass -File dev.ps1` → http://localhost:5173
 
 ## Phase 0 measurements (RTX 5070 Laptop 8 GB)
 - LLM: loads in 10 s, 5.5 GB VRAM @ 12K ctx, first token 0.6 s, ~38 tok/s

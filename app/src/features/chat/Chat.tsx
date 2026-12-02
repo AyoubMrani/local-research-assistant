@@ -274,8 +274,8 @@ export function Chat({ projectId }: { projectId: string }) {
               onClick={() => setWeb(!web)}
               title={
                 web
-                  ? "Web search is ON: the assistant searches the internet and answers from web pages you can open. Your search query leaves this computer."
-                  : "Search the internet and answer from online pages (with links). Off by default — turning it on sends your query to the web."
+                  ? "Web search is ON: the assistant searches online (research databases, plus the general web if you add a key) and answers from sources you can open. Your search query leaves this computer."
+                  : "Search online for documents and papers on your topic, and answer from them (with links). Off by default — turning it on sends your query to the internet."
               }
               className={clsx(
                 "press flex h-10 items-center gap-1.5 rounded-full px-3 text-[0.82rem] font-medium",
@@ -308,7 +308,7 @@ export function Chat({ projectId }: { projectId: string }) {
         </Glass>
         <p className="pointer-events-auto mx-auto max-w-[820px] px-3 pt-1.5 text-[0.72rem] text-faint">
           {web
-            ? "Web search is on — your query goes to the internet and answers come from online pages (open them from the citations). The model still runs on this computer."
+            ? "Web search is on — your query goes to the internet and answers come from online documents and pages (open them from the citations). The model still runs on this computer."
             : assist
             ? "General knowledge is on — the assistant may answer beyond your sources. It still cites them when relevant. Runs fully on this computer."
             : "Answers come only from this project's sources and run fully on this computer."}

@@ -42,16 +42,18 @@ def fmt_time(sec: float) -> str:
     return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
 
 
-WEB_PROMPT = """You are a research assistant answering from live web pages the user just searched for.
+WEB_PROMPT = """You are a research assistant answering from online sources the user just searched for \
+(research papers and documents, or web pages).
 
 Rules:
-- Answer from the numbered web sources below and cite every claim with its number in square brackets,
-  e.g. [2] or [1][3]. Each number is a web page the user can open.
+- Answer from the numbered sources below and cite every claim with its number in square brackets,
+  e.g. [2] or [1][3]. Each number is a source the user can open.
+- Many sources are scholarly works: give the finding, and when useful the authors/year shown in the source.
 - Prefer reputable sources; if sources disagree or look unreliable, say so.
-- If the pages don't actually answer the question, say that plainly rather than guessing.
+- If the sources don't actually answer the question, say that plainly rather than guessing.
 - Be accurate and clear; answer in the same language as the question. Use Markdown tables for comparisons
   and fenced code blocks for code.
-- These are web results, not the user's own interviews or documents — don't present them as the user's data."""
+- These are online results, not the user's own interviews or documents — don't present them as the user's data."""
 
 
 def cite_label(c: dict) -> str:

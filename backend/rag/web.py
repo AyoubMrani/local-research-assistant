@@ -73,8 +73,53 @@ def _brave(query: str, k: int, key: str) -> list[dict]:
             for x in hits]
 
 
+_RECENT = re.compile(r"\b(latest|recent|newest|new|current|up.?to.?date|2024|2025|2026|this year)\b", re.I)
+
+
+def _abstract(inv: dict | None) -> str:
+    """OpenAlex gives abstracts as an inverted index {word: [positions]}; rebuild the text."""
+    if not inv:
+        return ""
+    words: list[tuple[int, str]] = []
+    for word, positions in inv.items():
+        for p in positions:
+            words.append((p, word))
+    words.sort()
+    return " ".join(w for _, w in words)
+
+
+def _openalex(query: str, k: int) -> list[dict]:
+    """Keyless academic/research search (OpenAlex). Reliable from any network — no bot blocking,
+    no key. Returns scholarly works (papers, reports, theses) with abstracts and links."""
+    # Default: rank by relevance. If the user asked for "latest/recent", keep relevance ranking but
+    # restrict to the last 3 years (pure date-sort returns recent-but-off-topic papers).
+    params: dict = {"search": query, "per-page": k, "sort": "relevance_score:desc"}
+    if _RECENT.search(query):
+        import datetime
+        since = (datetime.date.today() - datetime.timedelta(days=365 * 3)).isoformat()
+        params["filter"] = f"from_publication_date:{since}"
+    r = httpx.get("https://api.openalex.org/works", params=params,
+                  headers={"User-Agent": "ResearchAssistant/1.0 (local research app)"}, timeout=20)
+    r.raise_for_status()
+    out = []
+    for w in r.json().get("results", []):
+        loc = w.get("primary_location") or {}
+        oa = w.get("open_access") or {}
+        url = oa.get("oa_url") or loc.get("landing_page_url") or w.get("doi") or w.get("id")
+        if not url:
+            continue
+        authors = [a.get("author", {}).get("display_name", "") for a in (w.get("authorships") or [])[:3]]
+        venue = (loc.get("source") or {}).get("display_name") or ""
+        year = w.get("publication_year") or ""
+        meta = " · ".join(x for x in [", ".join(a for a in authors if a), str(year), venue] if x)
+        abstract = _abstract(w.get("abstract_inverted_index"))
+        snippet = (meta + "\n" + abstract).strip() if abstract else meta
+        out.append({"title": w.get("title") or w.get("display_name") or url, "url": url, "snippet": snippet})
+    return out
+
+
 def _ddg(query: str, k: int) -> list[dict]:
-    """Keyless DuckDuckGo. Best-effort: can be bot-challenged on some networks."""
+    """Keyless general-web fallback (DuckDuckGo). Often bot-challenged — best-effort only."""
     out: list[dict] = []
     headers = {"User-Agent": UA, "Accept-Language": "en-US,en;q=0.9"}
     for base in ("https://html.duckduckgo.com/html/", "https://lite.duckduckgo.com/lite/"):
@@ -101,7 +146,8 @@ def _ddg(query: str, k: int) -> list[dict]:
 
 
 def search(query: str, k: int = 5) -> list[dict]:
-    """-> [{title, url, snippet}]. Uses the saved API key if any, else keyless DuckDuckGo."""
+    """-> [{title, url, snippet}]. With a saved API key, searches the general web (Tavily/Brave).
+    Keyless, it searches research databases (OpenAlex) — reliable everywhere — then falls back to DuckDuckGo."""
     if os.environ.get("PHD_WEB_FAKE"):
         return _fake(query, k)
     cfg = load_cfg()
@@ -113,6 +159,12 @@ def search(query: str, k: int = 5) -> list[dict]:
             return _brave(query, k, key)
     except Exception as e:
         raise RuntimeError(f"The {prov} web search failed ({e}). Check the API key in Settings.") from e
+    try:
+        hits = _openalex(query, k)
+        if hits:
+            return hits
+    except Exception:
+        pass
     return _ddg(query, k)
 
 
@@ -142,11 +194,17 @@ def web_sources(query: str, k: int = 5) -> list[dict]:
     hits = search(query, k)
     if not hits:
         return []
+    # Only fetch the page when we don't already have a usable snippet (OpenAlex gives full abstracts;
+    # fetching arbitrary pages often gets blocked, so don't rely on it).
+    def body_for(h: dict) -> str:
+        if len((h.get("snippet") or "")) >= 200:
+            return ""
+        return fetch_text(h["url"])
     with ThreadPoolExecutor(max_workers=min(5, len(hits))) as pool:
-        bodies = list(pool.map(lambda h: fetch_text(h["url"]), hits))
+        bodies = list(pool.map(body_for, hits))
     sources = []
     for h, body in zip(hits, bodies):
-        text = (body or h.get("snippet") or h["title"]).strip()
+        text = (h.get("snippet") + "\n" + body).strip() if (body and h.get("snippet")) else (body or h.get("snippet") or h["title"]).strip()
         sources.append({
             "source_id": "web:" + h["url"], "source_type": "web",
             "source_title": h["title"][:160] or domain(h["url"]), "url": h["url"],

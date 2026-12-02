@@ -703,9 +703,9 @@ def chat(cid: str, body: ChatIn):
                 yield sse("sources", sources)
                 if body.web and not found:
                     # No web results at all (often a keyless rate-limit): tell the user clearly.
-                    answer = ("I couldn't get web results for that search. Without an API key the free web "
-                              "search can be rate-limited. You can add a free web-search API key in "
-                              "**Settings → Web search** for reliable results, or try again in a moment.")
+                    answer = ("I couldn't find anything online for that search. Try rephrasing it. "
+                              "Keyless search looks through open research databases; to also search the "
+                              "general web, add a free web-search API key in **Settings → Web search**.")
                     for tok in answer.split(" "):
                         yield sse("token", {"t": tok + " "})
                     checks = {"checks": [], "weak": [], "verified": 0, "total": 0}

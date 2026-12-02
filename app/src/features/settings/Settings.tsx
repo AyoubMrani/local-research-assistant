@@ -113,12 +113,12 @@ function WebSearchSettings() {
       <Row
         label="Results source"
         hint={data?.configured
-          ? `Using your ${data.provider === "brave" ? "Brave" : "Tavily"} API key for reliable results.`
-          : "Keyless (DuckDuckGo) — works with no setup, but can be rate-limited. Add a free key below for reliable results."}
+          ? `Using your ${data.provider === "brave" ? "Brave" : "Tavily"} API key — searches the general web.`
+          : "Keyless — searches open research databases (papers & documents), no setup. Add a free key below to also search the general web."}
       >
         <span className={clsx("flex items-center gap-1.5 text-sm font-medium", data?.configured ? "text-[#30d158]" : "text-muted")}>
           <Globe size={14} />
-          {data?.configured ? (data.provider === "brave" ? "Brave" : "Tavily") : "Keyless"}
+          {data?.configured ? (data.provider === "brave" ? "Brave" : "Tavily") : "Research databases"}
         </span>
       </Row>
       {data?.configured ? (

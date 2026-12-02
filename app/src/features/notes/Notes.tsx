@@ -249,17 +249,17 @@ function GenerateNoteDialog({ projectId, open, onClose }: { projectId: string; o
 function Toolbar({ projectId, onGenerate, onCreated }: { projectId: string; onGenerate: () => void; onCreated?: (id: string) => void }) {
   const { create } = useNotes(projectId);
   return (
-    <div className="flex gap-2">
+    <div className="flex shrink-0 gap-2">
       <button
         onClick={async () => {
           const n = await create.mutateAsync();
           onCreated?.(n.id);
         }}
-        className="press flex h-9 items-center gap-1.5 rounded-[11px] bg-accent px-3 text-[0.86rem] font-medium text-white shadow-[0_6px_18px_-8px_var(--accent)]"
+        className="press flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[11px] bg-accent px-3.5 text-[0.86rem] font-medium text-white shadow-[0_6px_18px_-8px_var(--accent)]"
       >
         <Plus size={16} /> New note
       </button>
-      <button onClick={onGenerate} className="press flex h-9 items-center gap-1.5 rounded-[11px] border border-hairline px-3 text-[0.86rem] font-medium text-muted hover:bg-[var(--hover)] hover:text-fg">
+      <button onClick={onGenerate} className="press flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[11px] border border-hairline px-3.5 text-[0.86rem] font-medium text-muted hover:bg-[var(--hover)] hover:text-fg">
         <Sparkles size={15} /> Generate with AI
       </button>
     </div>
@@ -274,8 +274,8 @@ export function NotesView({ projectId }: { projectId: string }) {
   return (
     <div className="scroll-y h-full">
       <div className="mx-auto max-w-[760px] px-2 pb-10">
-        <div className="mb-4 flex items-center justify-between gap-3">
-          <div>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-[240px] flex-1">
             <h2 className="text-[1.15rem] font-bold tracking-tight">Notes</h2>
             <p className="text-[0.82rem] text-faint">Jot your own notes, or let the assistant write cited ones. Switch any note on to feed it to the assistant.</p>
           </div>

@@ -33,8 +33,10 @@ function useApplyAppearance() {
       root.dataset.reduceMotion = String(s.reduceMotion);
       root.style.setProperty("--accent", ACCENTS[s.accent]);
       root.style.setProperty("--glass-intensity", String(s.glass));
-      // Panel transparency: 0 = solid, 1 = very see-through (multiplies the panel's alpha).
-      root.style.setProperty("--glass-opacity", String(1 - 0.75 * s.transparency));
+      // Panel transparency slider: 0 = fully opaque, 0.5 = normal glass, 1 = very see-through.
+      const t = Math.min(1, Math.max(0, s.transparency));
+      root.style.setProperty("--glass-solid", String(Math.max(0, 1 - 2 * t)));
+      root.style.setProperty("--glass-opacity", String(t <= 0.5 ? 1 : 1 - 1.4 * (t - 0.5)));
       root.style.setProperty("--bg-vivid", String(s.vivid));
       root.style.setProperty("--font-scale", String(s.fontScale));
       if (isDesktop) {

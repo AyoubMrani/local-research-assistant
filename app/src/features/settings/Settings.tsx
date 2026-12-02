@@ -43,7 +43,7 @@ export function SettingsModal() {
         <Stack label="Glass intensity" hint="How strongly panels blur what's behind them">
           <Slider value={s.glass} min={0} max={1.5} onChange={(glass) => s.set({ glass })} leftLabel="Clear" rightLabel="Frosted" />
         </Stack>
-        <Stack label="Panel transparency" hint="How much you see through panels (more transparent is lighter on the laptop's display chip)">
+        <Stack label="Panel transparency" hint="Far left: fully opaque panels (no blur, lightest on the laptop's display chip). Middle: normal glass.">
           <Slider value={s.transparency} min={0} max={1} step={0.01} onChange={(transparency) => s.set({ transparency })} leftLabel="Solid" rightLabel="See-through" />
         </Stack>
         <Stack label="Background" hint="Color and motion of the backdrop">

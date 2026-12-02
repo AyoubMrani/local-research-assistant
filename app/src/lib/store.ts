@@ -30,7 +30,7 @@ export type Settings = {
   theme: "light" | "dark" | "auto";
   accent: Accent;
   glass: number;      // 0 … 1.5
-  transparency: number; // 0 (solid panels) … 1 (very see-through)
+  transparency: number; // 0 fully opaque · 0.5 normal glass · 1 very see-through
   vivid: number;      // 0 … 1
   fontScale: number;  // 0.9 … 1.2
   reduceTransparency: boolean;
@@ -44,7 +44,7 @@ const DEFAULTS: Settings = {
   theme: "dark",
   accent: "violet",
   glass: 1,
-  transparency: 0,
+  transparency: 0.5,
   vivid: 0.6,
   fontScale: 1,
   reduceTransparency: false,

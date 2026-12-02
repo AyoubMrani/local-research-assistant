@@ -30,7 +30,7 @@ export function CitePill({ n, c, weak, onOpen }: { n: number; c?: Citation; weak
   };
   const hide = () => {
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setOpen(false), 180);
+    timer.current = window.setTimeout(() => setOpen(false), 320);
   };
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
@@ -71,7 +71,9 @@ function HoverCard({ anchor, open, onEnter, onLeave, children }: {
     const W = 420;
     const left = Math.min(Math.max(12, r.left + r.width / 2 - W / 2), window.innerWidth - W - 12);
     const above = r.top > window.innerHeight * 0.55;
-    setPos({ left, top: above ? r.top - 8 : r.bottom + 8, above });
+    // Anchor the card right at the number's edge; the 10px visual gap is a transparent padding
+    // "bridge" (below) so the cursor never crosses a dead zone on its way to scroll the card.
+    setPos({ left, top: above ? r.top : r.bottom, above });
   }, [open, anchor]);
 
   return createPortal(
@@ -87,7 +89,7 @@ function HoverCard({ anchor, open, onEnter, onLeave, children }: {
           style={{ left: pos.left, top: pos.top, width: 420 }}
           className="fixed z-[70]"
         >
-          <div style={{ transform: pos.above ? "translateY(-100%)" : undefined }}>{children}</div>
+          <div style={{ transform: pos.above ? "translateY(-100%)" : undefined, paddingTop: pos.above ? 0 : 10, paddingBottom: pos.above ? 10 : 0 }}>{children}</div>
         </motion.div>
       )}
     </AnimatePresence>,

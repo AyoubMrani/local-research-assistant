@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowDown, ArrowUp, BookText, Brain, ChevronDown, Gauge, Check, FileText, Globe, Mic, NotebookPen, PanelLeftOpen, Search, ShieldAlert, ShieldCheck, Sparkles, Square, SquarePen } from "lucide-react";
+import { ArrowDown, ArrowUp, BookText, Brain, ChevronDown, Gauge, Check, ExternalLink, FileText, Globe, Mic, NotebookPen, PanelLeftOpen, Search, ShieldAlert, ShieldCheck, Sparkles, Square, SquarePen } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, type Checks, type Citation, type Conversation, type Message, streamChat } from "../../lib/api";
 import { useNav, useSettings } from "../../lib/store";
@@ -439,6 +439,36 @@ function Answer({
             />
           </div>
         )}
+        {!streaming && (() => {
+          const docs = m.sources.filter((s) => s.kind === "web" && s.url);
+          if (!docs.length) return null;
+          return (
+            <div className="mt-3">
+              <div className="mb-1.5 flex items-center gap-1.5 text-[0.78rem] font-semibold text-faint">
+                <Globe size={13} /> {docs.length === 1 ? "Document found online" : `${docs.length} documents found online`}
+              </div>
+              <div className="grid gap-1.5">
+                {docs.map((c) => (
+                  <button
+                    key={c.n}
+                    onClick={() => openExternal(c.url!)}
+                    title={`Open ${c.url}`}
+                    className="glass press group flex items-center gap-3 rounded-[12px] px-3 py-2.5 text-left"
+                  >
+                    <span className="grid size-6 shrink-0 place-items-center rounded-full bg-[#30d158]/18 text-[#30d158]"><Globe size={13} /></span>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[0.88rem] font-medium">{c.title}</div>
+                      <div className="truncate text-[0.74rem] text-faint">{citeLabel(c)}</div>
+                    </div>
+                    <span className="flex shrink-0 items-center gap-1 rounded-full bg-accent px-2.5 py-1 text-[0.76rem] font-semibold text-white opacity-90 group-hover:opacity-100">
+                      Open <ExternalLink size={13} />
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
         {m.content && !streaming && m.id !== "pending" && <SaveAsNote m={m} />}
         {m.sources.length > 0 && !streaming && (
           <div className="mt-2">

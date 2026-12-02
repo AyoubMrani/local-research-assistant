@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, type Citation, type Note } from "../../lib/api";
 import { PROJECT_PALETTE, useNav } from "../../lib/store";
+import { openExternal } from "../../lib/desktop";
 import { Markdown } from "../../components/Markdown";
 import { Modal, Toggle, spring } from "../../components/ui";
 import { CitePill } from "../chat/CitationHover";
@@ -13,7 +14,11 @@ import { CitePill } from "../chat/CitationHover";
 /** Open the source a note citation points to (same behaviour as a chat citation). */
 function useOpenCitation() {
   const openSource = useNav((s) => s.openSource);
-  return (c: Citation) =>
+  return (c: Citation) => {
+    if (c.kind === "web" && c.url) {
+      void openExternal(c.url);
+      return;
+    }
     openSource(
       c.source_id,
       c.summary
@@ -22,6 +27,7 @@ function useOpenCitation() {
           ? { t: c.start, end: c.end, quote: c.text }
           : { page: c.page, quote: c.text },
     );
+  };
 }
 
 export function useNotes(projectId: string) {

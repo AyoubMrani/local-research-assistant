@@ -1,6 +1,8 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
-import { Check, Cpu, Monitor, Moon, Sun, TriangleAlert } from "lucide-react";
-import type { ReactNode } from "react";
+import { Check, Cpu, Globe, Monitor, Moon, Sun, TriangleAlert } from "lucide-react";
+import { type ReactNode, useState } from "react";
+import { api } from "../../lib/api";
 import { isDesktop } from "../../lib/env";
 import { ACCENTS, type Accent, useNav, useSettings } from "../../lib/store";
 import { Button, Modal, Segmented, Slider, Toggle } from "../../components/ui";
@@ -84,10 +86,68 @@ export function SettingsModal() {
         </Row>
       </Section>
 
+      <Section title="Web search">
+        <WebSearchSettings />
+      </Section>
+
       <div className="flex justify-end pt-2">
         <Button variant="ghost" size="sm" onClick={s.reset}>Reset appearance</Button>
       </div>
     </Modal>
+  );
+}
+
+/** Optional API key for the assistant's "Web" toggle. Keyless (DuckDuckGo) works without this;
+ *  a free Tavily/Brave key makes results reliable. The key is stored locally by the engine. */
+function WebSearchSettings() {
+  const qc = useQueryClient();
+  const { data } = useQuery({ queryKey: ["websearch"], queryFn: () => api.webSearch() });
+  const [provider, setProvider] = useState<"tavily" | "brave">("tavily");
+  const [key, setKey] = useState("");
+  const done = () => qc.invalidateQueries({ queryKey: ["websearch"] });
+  const save = useMutation({ mutationFn: () => api.setWebSearchKey({ provider, key: key.trim() }), onSuccess: () => { setKey(""); done(); } });
+  const clear = useMutation({ mutationFn: () => api.clearWebSearchKey(), onSuccess: done });
+
+  return (
+    <>
+      <Row
+        label="Results source"
+        hint={data?.configured
+          ? `Using your ${data.provider === "brave" ? "Brave" : "Tavily"} API key for reliable results.`
+          : "Keyless (DuckDuckGo) — works with no setup, but can be rate-limited. Add a free key below for reliable results."}
+      >
+        <span className={clsx("flex items-center gap-1.5 text-sm font-medium", data?.configured ? "text-[#30d158]" : "text-muted")}>
+          <Globe size={14} />
+          {data?.configured ? (data.provider === "brave" ? "Brave" : "Tavily") : "Keyless"}
+        </span>
+      </Row>
+      {data?.configured ? (
+        <Row label="API key" hint="A key is saved on this computer.">
+          <Button variant="ghost" size="sm" onClick={() => clear.mutate()} disabled={clear.isPending}>Remove key</Button>
+        </Row>
+      ) : (
+        <Stack label="Add a free API key (optional)" hint="Create a free key at tavily.com or brave.com/search/api, then paste it here.">
+          <div className="flex items-center gap-2">
+            <Segmented
+              layoutId="websearch-provider"
+              size="sm"
+              value={provider}
+              onChange={(p) => setProvider(p as "tavily" | "brave")}
+              options={[{ value: "tavily", label: "Tavily" }, { value: "brave", label: "Brave" }]}
+            />
+            <input
+              type="password"
+              value={key}
+              onChange={(e) => setKey(e.target.value)}
+              placeholder="Paste API key"
+              className="h-9 min-w-0 flex-1 rounded-full border border-hairline bg-[var(--bg)] px-3 text-sm outline-none focus:border-accent"
+            />
+            <Button size="sm" onClick={() => save.mutate()} disabled={!key.trim() || save.isPending}>Save</Button>
+          </div>
+          {save.isError && <p className="mt-1.5 text-[0.78rem] text-[#ff453a]">Couldn't save the key. Check it and try again.</p>}
+        </Stack>
+      )}
+    </>
   );
 }
 

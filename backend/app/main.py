@@ -502,6 +502,7 @@ class ChatIn(BaseModel):
     question: str
     think: bool = False
     assist: bool = False           # allow general knowledge, not only the project's sources
+    web: bool = False              # search the internet and answer from web pages
     source_ids: list[str] | None = None
 
 
@@ -575,7 +576,7 @@ def _source_payload(i: int, c: dict) -> dict:
     return {"n": i, "source_id": c["source_id"], "kind": c["source_type"], "title": c["source_title"],
             "start": c.get("start", -1), "end": c.get("end", -1), "page": c.get("page", -1),
             "speaker": c.get("speaker", ""), "summary": bool(c.get("is_summary")),
-            "text": c["text"][:3000]}
+            "url": c.get("url", ""), "text": c["text"][:3000]}
 
 
 QUOTES = "\"'«»“”"
@@ -641,8 +642,9 @@ def chat(cid: str, body: ChatIn):
                 note_rows = s.exec(select(Note).where(Note.project_id == pid,
                                                       Note.include_in_chat == True)).all()  # noqa: E712
             notes_ctx = [f"{n.title}: {n.body}"[:1500] for n in note_rows]
-            plan = tools.route(body.question, hist, project_sources)
             by_id = {x["id"]: x for x in project_sources}
+            # The Web toggle bypasses the local tool router and answers from internet pages.
+            plan = {"action": "search"} if body.web else tools.route(body.question, hist, project_sources)
 
             if plan["action"] == "transcribe":
                 # Start transcriptions; they run after this answer (the job queue waits for the GPU).
@@ -680,7 +682,17 @@ def chat(cid: str, body: ChatIn):
                                       "page": -1, "speaker": "", "is_summary": True})
                     if not found:
                         plan["action"] = "search"
-                if plan["action"] == "search":
+                if plan["action"] == "search" and body.web:
+                    yield sse("status", {"text": "Searching the web…"})
+                    from rag import web as webmod
+                    try:
+                        found = webmod.web_sources(search_q, k=5)
+                    except Exception as e:
+                        yield sse("status", {"text": str(e)})
+                        found = []
+                    if found:
+                        yield sse("status", {"text": f"Reading {len(found)} web page{'s' if len(found) > 1 else ''}…"})
+                elif plan["action"] == "search":
                     yield sse("status", {"text": "Searching your sources…"})
                     where = None
                     if body.source_ids:
@@ -689,23 +701,32 @@ def chat(cid: str, body: ChatIn):
                     found = retrieve(pid, search_q, where=where)
                 sources = [_source_payload(i, c) for i, c in enumerate(found, start=1)]
                 yield sse("sources", sources)
-                if remembered:
-                    yield sse("memory_used", {"items": remembered})
-                answer = ""
-                if body.think:
-                    yield sse("status", {"text": "Thinking carefully…"})
-                if notes_ctx:
-                    yield sse("notes_used", {"count": len(notes_ctx)})
-                for kind, tok in chat_stream_with_reasoning(
-                        build_messages(body.question, found, memory=remembered, history=hist,
-                                       notes=notes_ctx, assist=body.assist), think=body.think):
-                    if kind == "reasoning":
-                        yield sse("reasoning", {"t": tok})
-                    else:
-                        answer += tok
-                        yield sse("token", {"t": tok})
-                yield sse("status", {"text": "Checking citations…"})
-                answer, checks = verify(answer, found)
+                if body.web and not found:
+                    # No web results at all (often a keyless rate-limit): tell the user clearly.
+                    answer = ("I couldn't get web results for that search. Without an API key the free web "
+                              "search can be rate-limited. You can add a free web-search API key in "
+                              "**Settings → Web search** for reliable results, or try again in a moment.")
+                    for tok in answer.split(" "):
+                        yield sse("token", {"t": tok + " "})
+                    checks = {"checks": [], "weak": [], "verified": 0, "total": 0}
+                else:
+                    if remembered:
+                        yield sse("memory_used", {"items": remembered})
+                    answer = ""
+                    if body.think:
+                        yield sse("status", {"text": "Thinking carefully…"})
+                    if notes_ctx:
+                        yield sse("notes_used", {"count": len(notes_ctx)})
+                    for kind, tok in chat_stream_with_reasoning(
+                            build_messages(body.question, found, memory=remembered, history=hist,
+                                           notes=notes_ctx, assist=body.assist, web=body.web), think=body.think):
+                        if kind == "reasoning":
+                            yield sse("reasoning", {"t": tok})
+                        else:
+                            answer += tok
+                            yield sse("token", {"t": tok})
+                    yield sse("status", {"text": "Checking citations…"})
+                    answer, checks = verify(answer, found)
             yield sse("checks", {**checks, "content": answer})
             title = _make_title(body.question) if first_message and conv.title in ("New chat", "") else None
         with session() as s:
@@ -918,3 +939,33 @@ def generate_note(pid: str, body: NoteGenIn):
         s.commit()
         s.refresh(n)
     return _note_payload(n)
+
+
+# ------------------------------------------------------------------ web search settings
+class WebKeyIn(BaseModel):
+    provider: str   # "tavily" | "brave"
+    key: str
+
+
+@app.get("/api/websearch")
+def websearch_status():
+    from rag import web
+    return web.status()
+
+
+@app.put("/api/websearch")
+def websearch_set(body: WebKeyIn):
+    from rag import web
+    if body.provider not in ("tavily", "brave"):
+        raise HTTPException(400, "Unknown provider.")
+    if not body.key.strip():
+        raise HTTPException(400, "The API key is empty.")
+    web.save_cfg(body.provider, body.key.strip())
+    return web.status()
+
+
+@app.delete("/api/websearch")
+def websearch_clear():
+    from rag import web
+    web.clear_cfg()
+    return web.status()

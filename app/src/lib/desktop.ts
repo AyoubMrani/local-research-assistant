@@ -19,3 +19,18 @@ export async function retryEngine(): Promise<void> {
   const { invoke } = await import("@tauri-apps/api/core");
   await invoke("retry_engine");
 }
+
+/** Open a web link in the user's real browser (not inside the app window). */
+export async function openExternal(url: string): Promise<void> {
+  if (!/^https?:\/\//i.test(url)) return;
+  if (isDesktop) {
+    try {
+      const { openUrl } = await import("@tauri-apps/plugin-opener");
+      await openUrl(url);
+      return;
+    } catch {
+      /* fall through to window.open */
+    }
+  }
+  window.open(url, "_blank", "noopener,noreferrer");
+}

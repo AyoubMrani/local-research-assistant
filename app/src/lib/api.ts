@@ -104,13 +104,14 @@ export type Transcript = {
 export type Citation = {
   n: number;
   source_id: string;
-  kind: "interview" | "article";
+  kind: "interview" | "article" | "web";
   title: string;
   start: number;
   end?: number;
   page: number;
   speaker: string;
   summary?: boolean;   // a whole-source summary (the assistant summarized the source)
+  url?: string;        // web citations: the page to open
   text: string;
 };
 
@@ -165,6 +166,8 @@ export type MemoryItem = {
   created_at: number;
   updated_at: number;
 };
+
+export type WebSearchStatus = { configured: boolean; provider: string };
 
 export type Status = {
   llm: "stopped" | "starting" | "ready";
@@ -238,6 +241,11 @@ export const api = {
   generateNote: (pid: string, b: { topic: string; source_ids?: string[]; include_in_chat?: boolean }) =>
     req<Note>(`/api/projects/${pid}/notes/generate`, json("POST", b)),
 
+  webSearch: () => req<WebSearchStatus>("/api/websearch"),
+  setWebSearchKey: (b: { provider: "tavily" | "brave"; key: string }) =>
+    req<WebSearchStatus>("/api/websearch", json("PUT", b)),
+  clearWebSearchKey: () => req<WebSearchStatus>("/api/websearch", { method: "DELETE" }),
+
   sources: (pid: string) => req<Source[]>(`/api/projects/${pid}/sources`),
   upload: (pid: string, files: File[], opts: { numSpeakers?: number; transcribe: boolean; summarize: boolean }) => {
     const fd = new FormData();
@@ -305,7 +313,7 @@ export const api = {
 /** POST /chat and parse the Server-Sent-Events stream. */
 export async function streamChat(
   cid: string,
-  body: { question: string; think: boolean; assist?: boolean },
+  body: { question: string; think: boolean; assist?: boolean; web?: boolean },
   on: {
     status?: (text: string) => void;
     notesUsed?: (count: number) => void;

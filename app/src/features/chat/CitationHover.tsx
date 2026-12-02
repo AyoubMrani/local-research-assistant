@@ -1,13 +1,23 @@
 import clsx from "clsx";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowUpRight, FileText, Mic, NotebookText, ShieldAlert } from "lucide-react";
+import { ArrowUpRight, FileText, Globe, Mic, NotebookText, ShieldAlert } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Citation } from "../../lib/api";
 import { fmtTime } from "../../lib/format";
 
+const webDomain = (url?: string) => {
+  try {
+    return url ? new URL(url).hostname.replace(/^www\./, "") : "";
+  } catch {
+    return "";
+  }
+};
+
 export const citeLabel = (c: Citation) =>
-  c.summary ? "Summary" : c.kind === "interview" && c.start >= 0 ? fmtTime(c.start) : c.page > 0 ? `p. ${c.page}` : "";
+  c.kind === "web"
+    ? webDomain(c.url)
+    : c.summary ? "Summary" : c.kind === "interview" && c.start >= 0 ? fmtTime(c.start) : c.page > 0 ? `p. ${c.page}` : "";
 
 /** Numbered citation marker. Hover = preview of the exact passage used; click = open it in the source. */
 export function CitePill({ n, c, weak, onOpen }: { n: number; c?: Citation; weak?: boolean; onOpen: (c: Citation) => void }): ReactNode {
@@ -115,8 +125,8 @@ function CitationCard({ n, c, weak, onOpen }: { n: number; c: Citation; weak?: b
     <div className="glass glass-strong overflow-hidden rounded-[18px] shadow-[0_24px_60px_-20px_rgb(0_0_0/0.55)]">
       <div className="flex items-center gap-2.5 border-b border-hairline px-4 py-2.5">
         <span className="grid size-6 shrink-0 place-items-center rounded-full bg-accent text-[0.72rem] font-bold text-white">{n}</span>
-        <span className={clsx("shrink-0", c.kind === "interview" ? "text-[#ff375f]" : "text-[#0a84ff]")}>
-          {c.summary ? <NotebookText size={15} /> : c.kind === "interview" ? <Mic size={15} /> : <FileText size={15} />}
+        <span className={clsx("shrink-0", c.kind === "interview" ? "text-[#ff375f]" : c.kind === "web" ? "text-[#30d158]" : "text-[#0a84ff]")}>
+          {c.summary ? <NotebookText size={15} /> : c.kind === "web" ? <Globe size={15} /> : c.kind === "interview" ? <Mic size={15} /> : <FileText size={15} />}
         </span>
         <div className="min-w-0 flex-1">
           <div className="truncate text-[0.86rem] font-semibold">{c.title}</div>
@@ -137,7 +147,7 @@ function CitationCard({ n, c, weak, onOpen }: { n: number; c: Citation; weak?: b
         onClick={onOpen}
         className="flex w-full items-center justify-between border-t border-hairline px-4 py-2.5 text-[0.82rem] font-medium text-accent hover:bg-[var(--hover)]"
       >
-        {c.summary ? "Open the summary" : c.kind === "interview" ? `Play from ${where}` : `Open at ${where || "the passage"}`}
+        {c.summary ? "Open the summary" : c.kind === "web" ? "Open the page" : c.kind === "interview" ? `Play from ${where}` : `Open at ${where || "the passage"}`}
         <ArrowUpRight size={15} />
       </button>
     </div>

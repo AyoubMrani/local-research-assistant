@@ -1,6 +1,6 @@
 [package]
 name = "research-assistant"
-version = "0.1.4"
+version = "0.1.5"
 description = "Research Assistant — a private, local AI assistant for interviews and documents"
 authors = ["Research Assistant"]
 license = "MIT"
@@ -22,6 +22,7 @@ log = "0.4"
 tauri = { version = "2.13.0", features = [] }
 tauri-plugin-log = "2"
 tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
 
 [profile.release]
 codegen-units = 1

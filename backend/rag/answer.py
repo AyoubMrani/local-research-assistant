@@ -42,7 +42,22 @@ def fmt_time(sec: float) -> str:
     return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
 
 
+WEB_PROMPT = """You are a research assistant answering from live web pages the user just searched for.
+
+Rules:
+- Answer from the numbered web sources below and cite every claim with its number in square brackets,
+  e.g. [2] or [1][3]. Each number is a web page the user can open.
+- Prefer reputable sources; if sources disagree or look unreliable, say so.
+- If the pages don't actually answer the question, say that plainly rather than guessing.
+- Be accurate and clear; answer in the same language as the question. Use Markdown tables for comparisons
+  and fenced code blocks for code.
+- These are web results, not the user's own interviews or documents — don't present them as the user's data."""
+
+
 def cite_label(c: dict) -> str:
+    if c.get("source_type") == "web":
+        from rag.web import domain
+        return domain(c.get("url", "")) or c["source_title"]
     if c.get("is_summary"):
         return c["source_title"]
     if c["source_type"] == "interview" and c.get("start", -1) >= 0:
@@ -65,15 +80,17 @@ def retrieve(project_id: str, question: str, top_k: int = 8, where: str | None =
 
 def build_messages(question: str, sources: list[dict], memory: list[str] | None = None,
                    history: list[dict] | None = None, notes: list[str] | None = None,
-                   assist: bool = False) -> list[dict]:
+                   assist: bool = False, web: bool = False) -> list[dict]:
     blocks = [f"[{i}] ({cite_label(c)})\n{c['text']}" for i, c in enumerate(sources, start=1)]
     context = "\n\n".join(blocks) if blocks else "(no sources found)"
     mem = ("Project memory (learned in earlier conversations; follow the preferences, use the facts as "
            "background, but never cite them as numbered sources):\n- " + "\n- ".join(memory) + "\n\n") if memory else ""
     nts = ("The researcher's own notes (use them as context and preferences; do not cite them as numbered "
            "sources):\n- " + "\n- ".join(notes) + "\n\n") if notes else ""
-    user = f"{mem}{nts}Sources:\n{context}\n\nQuestion: {question}"
-    return [{"role": "system", "content": ASSIST_PROMPT if assist else SYSTEM_PROMPT}, *(history or []),
+    label = "Web results" if web else "Sources"
+    user = f"{mem}{nts}{label}:\n{context}\n\nQuestion: {question}"
+    prompt = WEB_PROMPT if web else ASSIST_PROMPT if assist else SYSTEM_PROMPT
+    return [{"role": "system", "content": prompt}, *(history or []),
             {"role": "user", "content": user}]
 
 

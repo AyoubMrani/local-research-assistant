@@ -5,6 +5,7 @@ import { ArrowDown, ArrowUp, BookText, Brain, ChevronDown, Gauge, Check, FileTex
 import { useEffect, useRef, useState } from "react";
 import { api, type Checks, type Citation, type Conversation, type Message, streamChat } from "../../lib/api";
 import { useNav, useSettings } from "../../lib/store";
+import { openExternal } from "../../lib/desktop";
 import { Glass, ProgressBar, fractionFrom, spring } from "../../components/ui";
 import { Markdown } from "../../components/Markdown";
 import { CitePill, citeLabel } from "./CitationHover";
@@ -46,6 +47,7 @@ export function Chat({ projectId }: { projectId: string }) {
   const [input, setInput] = useState("");
   const [think, setThink] = useState(false);
   const [assist, setAssist] = useState(false);
+  const [web, setWeb] = useState(false);
   const [pending, setPending] = useState<Pending | null>(null);
   const [error, setError] = useState("");
   const abortRef = useRef<AbortController | null>(null);
@@ -119,7 +121,7 @@ export function Chat({ projectId }: { projectId: string }) {
     try {
       await streamChat(
         id,
-        { question, think, assist },
+        { question, think, assist, web },
         {
           status: (status) => setPending((p = { ...p, status })),
           sources: (sources) => setPending((p = { ...p, sources, status: "Writing…" })),
@@ -265,7 +267,22 @@ export function Chat({ projectId }: { projectId: string }) {
                 assist ? "bg-[color-mix(in_oklab,var(--accent)_18%,transparent)] text-accent" : "text-muted hover:bg-[var(--hover)]",
               )}
             >
-              {assist ? <Globe size={16} /> : <BookText size={16} />} {assist ? "General" : "Sources"}
+              {assist ? <Sparkles size={16} /> : <BookText size={16} />} {assist ? "General" : "Sources"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setWeb(!web)}
+              title={
+                web
+                  ? "Web search is ON: the assistant searches the internet and answers from web pages you can open. Your search query leaves this computer."
+                  : "Search the internet and answer from online pages (with links). Off by default — turning it on sends your query to the web."
+              }
+              className={clsx(
+                "press flex h-10 items-center gap-1.5 rounded-full px-3 text-[0.82rem] font-medium",
+                web ? "bg-[color-mix(in_oklab,var(--accent)_18%,transparent)] text-accent" : "text-muted hover:bg-[var(--hover)]",
+              )}
+            >
+              <Globe size={16} /> Web
             </button>
             <button
               type="button"
@@ -290,7 +307,9 @@ export function Chat({ projectId }: { projectId: string }) {
           </form>
         </Glass>
         <p className="pointer-events-auto mx-auto max-w-[820px] px-3 pt-1.5 text-[0.72rem] text-faint">
-          {assist
+          {web
+            ? "Web search is on — your query goes to the internet and answers come from online pages (open them from the citations). The model still runs on this computer."
+            : assist
             ? "General knowledge is on — the assistant may answer beyond your sources. It still cites them when relevant. Runs fully on this computer."
             : "Answers come only from this project's sources and run fully on this computer."}
         </p>
@@ -359,7 +378,11 @@ function Answer({
   const memoryUsed = liveMemory ?? checks?.memory_used;
   // Open the exact place a citation points to: the cited moment range in an interview (highlighted),
   // the cited page of a document (with the passage shown), or the source's summary.
-  const open = (c: Citation) =>
+  const open = (c: Citation) => {
+    if (c.kind === "web" && c.url) {
+      void openExternal(c.url);
+      return;
+    }
     openSource(
       c.source_id,
       c.summary
@@ -368,6 +391,7 @@ function Answer({
           ? { t: c.start, end: c.end, quote: c.text }
           : { page: c.page, quote: c.text },
     );
+  };
 
   return (
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={spring} className="flex gap-3">
@@ -434,7 +458,7 @@ function Answer({
                         <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-[color-mix(in_oklab,var(--accent)_18%,transparent)] text-[0.68rem] font-bold text-accent">{c.n}</span>
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5 text-[0.82rem] font-medium">
-                            {c.kind === "interview" ? <Mic size={12} /> : <FileText size={12} />}
+                            {c.kind === "web" ? <Globe size={12} /> : c.kind === "interview" ? <Mic size={12} /> : <FileText size={12} />}
                             <span className="truncate">{c.title}</span>
                             <span className="shrink-0 text-faint">{citeLabel(c)}</span>
                           </div>

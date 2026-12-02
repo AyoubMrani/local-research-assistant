@@ -334,6 +334,7 @@ pub fn run() {
     let app = tauri::Builder::default()
         .manage(shared.clone())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![engine_state, retry_engine])
         .setup(move |app| {
             if cfg!(debug_assertions) {

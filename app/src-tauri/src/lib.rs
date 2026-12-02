@@ -20,7 +20,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use tauri::{Manager, RunEvent, State};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{Manager, RunEvent, State, WindowEvent};
 
 const API_ADDR: &str = "127.0.0.1:47821";
 
@@ -328,6 +330,42 @@ fn retry_engine(app: tauri::AppHandle, shared: State<SharedState>) {
     }
 }
 
+/// System-tray icon: left-click shows the window, right-click opens a menu with Open / Exit.
+fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
+    let show = MenuItem::with_id(app, "show", "Open Research Assistant", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Exit", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show, &quit])?;
+
+    let mut builder = TrayIconBuilder::with_id("main")
+        .tooltip("Research Assistant")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "show" => reveal_main(app),
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+                reveal_main(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        builder = builder.icon(icon.clone());
+    }
+    builder.build(app)?;
+    Ok(())
+}
+
+/// Bring the main window back to the foreground (from the tray or a second launch attempt).
+fn reveal_main(app: &tauri::AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.show();
+        let _ = win.unminimize();
+        let _ = win.set_focus();
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let shared: SharedState = Arc::new(Shared::default());
@@ -345,6 +383,20 @@ pub fn run() {
                 s.packaged = packaged_paths(&handle).is_some();
             }
             boot(handle, shared.clone());
+            setup_tray(app.handle())?;
+
+            // Closing the window (X or the custom title-bar close) hides it to the tray instead of
+            // quitting — the engine keeps running so the next open is instant. Real quit is the
+            // tray's "Exit" item (app.exit -> RunEvent::Exit -> stop_engine).
+            if let Some(win) = app.get_webview_window("main") {
+                let hidden = win.clone();
+                win.on_window_event(move |event| {
+                    if let WindowEvent::CloseRequested { api, .. } = event {
+                        api.prevent_close();
+                        let _ = hidden.hide();
+                    }
+                });
+            }
             Ok(())
         })
         .build(tauri::generate_context!())

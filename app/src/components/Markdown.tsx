@@ -1,6 +1,7 @@
 import { Check, Copy } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
+import rehypeRaw from "rehype-raw";
 import remarkGfm from "remark-gfm";
 
 /** A fenced code block with a language label and a copy button. */
@@ -51,7 +52,7 @@ const BASE: Components = {
  *  (the chat passes an `a` renderer that turns [n] into citation pills). */
 export function Markdown({ text, components }: { text: string; components?: Components }) {
   return (
-    <ReactMarkdown remarkPlugins={[remarkGfm]} components={components ? { ...BASE, ...components } : BASE}>
+    <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeRaw]} components={components ? { ...BASE, ...components } : BASE}>
       {text}
     </ReactMarkdown>
   );

@@ -1,6 +1,6 @@
 [package]
 name = "research-assistant"
-version = "0.1.8"
+version = "0.1.9"
 description = "Research Assistant — a private, local AI assistant for interviews and documents"
 authors = ["Research Assistant"]
 license = "MIT"

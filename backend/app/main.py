@@ -606,7 +606,8 @@ def chat(cid: str, body: ChatIn):
     from rag import memory
     from rag.answer import build_messages, retrieve
     from rag import tools
-    from rag.rewrite import standalone_query
+    from rag.rewrite import standalone_query, web_query  # noqa: F401 (web_query used below)
+    from rag import rewrite
     from rag.verify import verify
 
     conv = _get_conv(cid)
@@ -683,15 +684,28 @@ def chat(cid: str, body: ChatIn):
                     if not found:
                         plan["action"] = "search"
                 if plan["action"] == "search" and body.web:
-                    yield sse("status", {"text": "Searching the web…"})
+                    # Web mode also uses the project's own sources, so the assistant knows what the
+                    # user's project actually is before searching — and builds the web query from it.
+                    where = None
+                    if body.source_ids:
+                        ids = ",".join(f"'{x}'" for x in body.source_ids if x.isalnum())
+                        where = f"source_id IN ({ids})"
+                    yield sse("status", {"text": "Reading your library…"})
+                    local_found = retrieve(pid, search_q, where=where, top_k=4)
+                    ctx = "\n".join(c.get("text", "") for c in local_found[:3])
+                    web_q = rewrite.web_query(body.question, ctx, hist)
+                    if web_q != search_q:
+                        yield sse("query", {"query": web_q})
+                    yield sse("status", {"text": f"Searching the web for “{web_q}”…"})
                     from rag import web as webmod
                     try:
-                        found = webmod.web_sources(search_q, k=5)
+                        web_found = webmod.web_sources(web_q, k=5)
                     except Exception as e:
                         yield sse("status", {"text": str(e)})
-                        found = []
-                    if found:
-                        yield sse("status", {"text": f"Reading {len(found)} web page{'s' if len(found) > 1 else ''}…"})
+                        web_found = []
+                    if web_found:
+                        yield sse("status", {"text": f"Reading {len(web_found)} web page{'s' if len(web_found) > 1 else ''}…"})
+                    found = local_found + web_found
                 elif plan["action"] == "search":
                     yield sse("status", {"text": "Searching your sources…"})
                     where = None

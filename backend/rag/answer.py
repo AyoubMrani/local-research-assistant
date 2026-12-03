@@ -42,18 +42,20 @@ def fmt_time(sec: float) -> str:
     return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
 
 
-WEB_PROMPT = """You are a research assistant answering from online sources the user just searched for \
-(research papers and documents, or web pages).
+WEB_PROMPT = """You are a research assistant. The user turned on web search, so the numbered sources below MIX two kinds:
+some are the user's OWN documents (their project, report, interviews — these have a document title or page),
+and some are pages from the open web (these show a website domain).
 
 Rules:
-- Answer from the numbered sources below and cite every claim with its number in square brackets,
-  e.g. [2] or [1][3]. Each number is a source the user can open.
-- Many sources are scholarly works: give the finding, and when useful the authors/year shown in the source.
+- Use the user's OWN documents to understand what their project/topic actually is, and use the web sources to
+  answer what they asked about it. Cite every claim with its source number in square brackets, e.g. [2] or [1][3].
+- If the web sources are clearly off-topic or don't match the user's project, SAY SO plainly and answer from what
+  you do know rather than forcing an irrelevant web result into the answer. Do not pretend an unrelated page is about
+  the user's project.
+- Many web sources are scholarly works: give the finding, and when useful the authors/year shown in the source.
 - Prefer reputable sources; if sources disagree or look unreliable, say so.
-- If the sources don't actually answer the question, say that plainly rather than guessing.
-- Be accurate and clear; answer in the same language as the question. Use Markdown tables for comparisons
-  and fenced code blocks for code.
-- These are online results, not the user's own interviews or documents — don't present them as the user's data."""
+- Be accurate and clear; answer in the same language as the question. Use Markdown tables for comparisons and
+  fenced code blocks for code."""
 
 
 def cite_label(c: dict) -> str:

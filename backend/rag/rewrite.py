@@ -28,3 +28,31 @@ def standalone_query(question: str, history: list[dict]) -> str:
     except Exception as e:
         print("query rewrite failed:", e)
     return question
+
+
+WEB_PROMPT = """Write ONE web search query to find pages on the open internet that answer the user's question.
+Use the project context to make the query SPECIFIC: name the actual product, technology or topic instead of vague
+words like "this project", "it" or "a similar one". Prefer concrete keywords over a full sentence.
+Keep it under 12 words. Do NOT include the user's name, email or other personal details. Return JSON: {"query": "..."}"""
+
+
+def web_query(question: str, context: str = "", history: list[dict] | None = None) -> str:
+    """A focused web-search query built from the user's question AND their project context
+    (so "is there a similar one online?" becomes the actual topic, not the literal phrase)."""
+    from llm.client import chat_json
+
+    ctx = (context or "").strip()[:1500]
+    convo = "\n".join(f"{m['role'].upper()}: {m['content'][:300]}" for m in (history or [])[-4:])
+    user = (f"Project context (the user's own documents):\n{ctx}\n\n" if ctx else "") + \
+           (f"Conversation so far:\n{convo}\n\n" if convo else "") + f"Question: {question}"
+    try:
+        data = chat_json([
+            {"role": "system", "content": WEB_PROMPT},
+            {"role": "user", "content": user},
+        ], max_tokens=60)
+        q = (data.get("query") or "").strip().strip('"')
+        if 3 <= len(q) <= 200:
+            return q
+    except Exception as e:
+        print("web query failed:", e)
+    return question

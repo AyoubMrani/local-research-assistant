@@ -322,6 +322,133 @@ fn engine_state(shared: State<SharedState>) -> EngineState {
     shared.state.lock().map(|s| s.clone()).unwrap_or_default()
 }
 
+// --------------------------------------------------------------------- updates
+// Checks GitHub Releases (public repo, no key) and installs silently in place. User data lives in
+// %LOCALAPPDATA%\Research Assistant, separate from the install folder, so an update never touches it.
+const UPDATE_REPO: &str = "AyoubMrani/local-research-assistant";
+const UPDATE_UA: &str = "ResearchAssistant-Updater";
+
+#[derive(Clone, Serialize, Default)]
+struct UpdateInfo {
+    current: String,
+    latest: String,
+    available: bool,
+    url: String,
+    notes: String,
+    error: String,
+}
+
+/// "v0.1.11" / "0.1.11-beta" -> (0, 1, 11) for a simple newer-than comparison.
+fn parse_ver(v: &str) -> (u64, u64, u64) {
+    let v = v.trim().trim_start_matches(['v', 'V']);
+    let mut it = v.split(|c: char| c == '.' || c == '-' || c == '+');
+    let num = |x: Option<&str>| x.and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+    (num(it.next()), num(it.next()), num(it.next()))
+}
+
+#[tauri::command]
+async fn check_update() -> UpdateInfo {
+    tauri::async_runtime::spawn_blocking(check_update_blocking)
+        .await
+        .unwrap_or_else(|e| UpdateInfo { error: e.to_string(), ..Default::default() })
+}
+
+fn check_update_blocking() -> UpdateInfo {
+    let current = env!("CARGO_PKG_VERSION").to_string();
+    let mut info = UpdateInfo { current: current.clone(), latest: current.clone(), ..Default::default() };
+    let client = match reqwest::blocking::Client::builder()
+        .user_agent(UPDATE_UA)
+        .timeout(Duration::from_secs(15))
+        .build()
+    {
+        Ok(c) => c,
+        Err(e) => {
+            info.error = e.to_string();
+            return info;
+        }
+    };
+    let url = format!("https://api.github.com/repos/{UPDATE_REPO}/releases/latest");
+    let resp = match client.get(&url).header("Accept", "application/vnd.github+json").send() {
+        Ok(r) => r,
+        Err(e) => {
+            info.error = format!("Could not reach the update server: {e}");
+            return info;
+        }
+    };
+    if !resp.status().is_success() {
+        info.error = format!("Update check failed ({})", resp.status());
+        return info;
+    }
+    let json: serde_json::Value = match resp.json() {
+        Ok(j) => j,
+        Err(e) => {
+            info.error = e.to_string();
+            return info;
+        }
+    };
+    let tag = json.get("tag_name").and_then(|v| v.as_str()).unwrap_or("");
+    info.latest = tag.trim_start_matches(['v', 'V']).to_string();
+    info.notes = json.get("body").and_then(|v| v.as_str()).unwrap_or("").chars().take(4000).collect();
+    if let Some(assets) = json.get("assets").and_then(|v| v.as_array()) {
+        for a in assets {
+            let name = a.get("name").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
+            if name.ends_with("-setup.exe") || (name.ends_with(".exe") && name.contains("setup")) {
+                info.url = a.get("browser_download_url").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                break;
+            }
+        }
+    }
+    info.available = !info.url.is_empty() && parse_ver(&info.latest) > parse_ver(&current);
+    info
+}
+
+#[tauri::command]
+async fn install_update(app: tauri::AppHandle, url: String) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || download_and_launch(url, exe))
+        .await
+        .map_err(|e| e.to_string())??;
+    app.exit(0);
+    Ok(())
+}
+
+fn download_and_launch(url: String, exe: PathBuf) -> Result<(), String> {
+    if url.is_empty() {
+        return Err("No download link for this update.".into());
+    }
+    let client = reqwest::blocking::Client::builder()
+        .user_agent(UPDATE_UA)
+        .timeout(Duration::from_secs(900))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let bytes = client
+        .get(&url)
+        .send()
+        .map_err(|e| format!("Download failed: {e}"))?
+        .bytes()
+        .map_err(|e| format!("Download failed: {e}"))?;
+    if bytes.len() < 1_000_000 {
+        return Err("The downloaded update looks incomplete. Please try again.".into());
+    }
+    let installer = std::env::temp_dir().join("research-assistant-update-setup.exe");
+    fs::write(&installer, &bytes).map_err(|e| format!("Could not save the update: {e}"))?;
+
+    // A hidden helper waits for THIS app to fully exit (so files unlock and the engine stops), runs
+    // the installer silently, then relaunches the freshly installed app.
+    let pid = std::process::id();
+    let esc = |p: &Path| p.display().to_string().replace('\'', "''");
+    let script = format!(
+        "try {{ Wait-Process -Id {pid} -Timeout 120 }} catch {{}}; Start-Process -FilePath '{inst}' -ArgumentList '/S' -Wait; Start-Process -FilePath '{exe}'",
+        inst = esc(&installer),
+        exe = esc(&exe),
+    );
+    let mut cmd = Command::new("powershell");
+    cmd.args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &script]);
+    no_window(&mut cmd);
+    cmd.spawn().map_err(|e| format!("Could not start the updater: {e}"))?;
+    Ok(())
+}
+
 #[tauri::command]
 fn retry_engine(app: tauri::AppHandle, shared: State<SharedState>) {
     let phase = shared.state.lock().map(|s| s.phase.clone()).unwrap_or_default();
@@ -373,7 +500,7 @@ pub fn run() {
         .manage(shared.clone())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![engine_state, retry_engine])
+        .invoke_handler(tauri::generate_handler![engine_state, retry_engine, check_update, install_update])
         .setup(move |app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(tauri_plugin_log::Builder::default().level(log::LevelFilter::Info).build())?;

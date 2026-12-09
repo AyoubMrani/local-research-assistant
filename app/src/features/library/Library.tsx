@@ -39,6 +39,11 @@ export function Library({ projectId }: { projectId: string }) {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["sources", projectId] }),
   });
 
+  const summarizeAll = useMutation({
+    mutationFn: () => api.summarizeAll(projectId),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["sources", projectId] }),
+  });
+
   const onFiles = (list: FileList | null, filterByType = false) => {
     let files = Array.from(list ?? []);
     if (filterByType) {
@@ -93,6 +98,18 @@ export function Library({ projectId }: { projectId: string }) {
               ))}
             </select>
           </label>
+          {sources.some((s) => (s.status === "ready" || s.status === "stored") && !["queued", "running", "ready"].includes(s.summary_status || "")) && (
+            <Button
+              variant="ghost"
+              size="sm"
+              icon={summarizeAll.isPending ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
+              onClick={() => summarizeAll.mutate()}
+              disabled={summarizeAll.isPending}
+              title="Summarize every file in this library that doesn't have a summary yet (runs one after another)."
+            >
+              Summarize all
+            </Button>
+          )}
           <Button variant="primary" size="sm" icon={<UploadCloud size={16} />} onClick={() => inputRef.current?.click()}>
             Add files
           </Button>

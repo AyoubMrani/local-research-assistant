@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { projectColor, useNav, useSettings } from "../lib/store";
 import { spring } from "./ui";
+import { UpdateButton } from "./UpdateButton";
 import { ProjectMenu } from "../features/project/ProjectActions";
 
 export function Sidebar({ onNewProject }: { onNewProject: () => void }) {
@@ -134,6 +135,9 @@ export function Sidebar({ onNewProject }: { onNewProject: () => void }) {
             <ModelToggle />
           </div>
         )}
+        <div className={clsx("pb-1", collapsed ? "flex justify-center" : "px-1")}>
+          <UpdateButton collapsed={collapsed} />
+        </div>
         <NavItem collapsed={collapsed} onClick={() => setSettingsOpen(true)} icon={<Settings2 size={17} />} label="Settings" />
       </div>
     </motion.aside>

@@ -29,6 +29,15 @@ def busy() -> bool:
     return _current["source_id"] is not None or not _q.empty()
 
 
+def pending_ingest(project_id: str) -> bool:
+    """True while this project still has files being imported/transcribed (not yet indexed)."""
+    from sqlmodel import select
+    with session() as s:
+        rows = s.exec(select(Source).where(Source.project_id == project_id,
+                                           Source.status.in_(["queued", "processing"]))).all()
+    return len(rows) > 0
+
+
 def _update(src: Source, **fields) -> None:
     with session() as s:
         db = s.get(Source, src.id)

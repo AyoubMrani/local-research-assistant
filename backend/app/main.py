@@ -341,6 +341,32 @@ def transcribe_source(sid: str):
     return {"ok": True}
 
 
+@app.post("/api/projects/{pid}/summarize-all")
+def summarize_all(pid: str):
+    """Queue a summary for every source in the project that doesn't have one yet (oldest first)."""
+    to_run: list[tuple[str, str]] = []
+    with session() as s:
+        srcs = s.exec(select(Source).where(Source.project_id == pid)
+                      .order_by(Source.created_at)).all()
+        for src in srcs:
+            if src.summary_status in ("queued", "running", "ready"):
+                continue
+            if src.status not in ("ready", "stored"):
+                continue
+            src.want_summary = True
+            src.summary_status = "queued"
+            s.add(src)
+            to_run.append((src.id, src.status))
+        s.commit()
+    for sid, status in to_run:
+        events.publish("source", _get_source(sid).model_dump())
+        if status == "ready":
+            jobs.enqueue(sid, "summarize")
+        elif status == "stored":
+            _start_transcription(sid)   # summary follows automatically (want_summary)
+    return {"queued": len(to_run)}
+
+
 @app.post("/api/sources/{sid}/summarize")
 def summarize_source(sid: str, body: dict | None = None):
     """Queue a whole-source summary. If the source isn't processed yet, it's summarized right after."""
@@ -624,8 +650,15 @@ def chat(cid: str, body: ChatIn):
         return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
     def gen():
+        # Chronological order: finish importing this project's new files before answering, so the
+        # answer includes them and chat doesn't compete with ingestion for the graphics card.
+        waited = 0.0
+        while jobs.pending_ingest(pid) and waited < 1800:
+            yield sse("status", {"text": "Finishing uploads before answering…"})
+            time.sleep(2.0)
+            waited += 2.0
         if jobs.busy():
-            yield sse("status", {"text": "Waiting for the current import to finish…"})
+            yield sse("status", {"text": "Waiting for the current task to finish…"})
         with jobs.gpu_lock:
             if STATE["llm"] != "ready":
                 yield sse("status", {"text": "Starting the local model…"})

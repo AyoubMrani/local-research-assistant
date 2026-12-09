@@ -257,6 +257,7 @@ export const api = {
   },
   transcribe: (id: string) => req(`/api/sources/${id}/transcribe`, { method: "POST" }),
   summarize: (id: string, redo = false) => req(`/api/sources/${id}/summarize`, json("POST", { redo })),
+  summarizeAll: (pid: string) => req<{ queued: number }>(`/api/projects/${pid}/summarize-all`, { method: "POST" }),
 
   codes: (pid: string) => req<Code[]>(`/api/projects/${pid}/codes`),
   createCode: (pid: string, b: { name: string; description?: string; color?: string }) =>

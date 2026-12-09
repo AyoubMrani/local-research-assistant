@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Research Assistant",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "identifier": "app.researchassistant.desktop",
   "build": {
     "frontendDist": "../dist",
@@ -14,6 +14,7 @@
       {
         "label": "main",
         "title": "Research Assistant",
+        "dragDropEnabled": false,
         "width": 1440,
         "height": 920,
         "minWidth": 1024,

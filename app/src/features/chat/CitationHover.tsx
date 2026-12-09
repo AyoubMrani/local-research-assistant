@@ -30,7 +30,7 @@ export function CitePill({ n, c, weak, onOpen }: { n: number; c?: Citation; weak
   };
   const hide = () => {
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setOpen(false), 320);
+    timer.current = window.setTimeout(() => setOpen(false), 400);
   };
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
@@ -64,32 +64,42 @@ export function CitePill({ n, c, weak, onOpen }: { n: number; c?: Citation; weak
 function HoverCard({ anchor, open, onEnter, onLeave, children }: {
   anchor: HTMLElement | null; open: boolean; onEnter: () => void; onLeave: () => void; children: ReactNode;
 }) {
-  const [pos, setPos] = useState<{ left: number; top: number; above: boolean } | null>(null);
+  const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number; above: boolean } | null>(null);
   useLayoutEffect(() => {
     if (!open || !anchor) return;
     const r = anchor.getBoundingClientRect();
     const W = 420;
     const left = Math.min(Math.max(12, r.left + r.width / 2 - W / 2), window.innerWidth - W - 12);
     const above = r.top > window.innerHeight * 0.55;
-    // Anchor the card right at the number's edge; the 10px visual gap is a transparent padding
-    // "bridge" (below) so the cursor never crosses a dead zone on its way to scroll the card.
-    setPos({ left, top: above ? r.top : r.bottom, above });
+    // Position with top OR bottom (no CSS transform): the positioned box is where the mouse is
+    // hit-tested, so there's no dead zone. The padding toward the number is a hover "bridge"
+    // that keeps the card open while the cursor travels from the number onto the text to scroll it.
+    setPos(above
+      ? { left, bottom: window.innerHeight - r.top, above }
+      : { left, top: r.bottom, above });
   }, [open, anchor]);
 
   return createPortal(
     <AnimatePresence>
       {open && pos && (
         <motion.div
-          initial={{ opacity: 0, y: pos.above ? 6 : -6, scale: 0.98 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, scale: 0.98 }}
-          transition={{ duration: 0.14 }}
+          initial={{ opacity: 0, y: pos.above ? 6 : -6 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.13 }}
           onMouseEnter={onEnter}
           onMouseLeave={onLeave}
-          style={{ left: pos.left, top: pos.top, width: 420 }}
+          style={{
+            left: pos.left,
+            top: pos.top,
+            bottom: pos.bottom,
+            width: 420,
+            paddingTop: pos.above ? 0 : 10,
+            paddingBottom: pos.above ? 10 : 0,
+          }}
           className="fixed z-[70]"
         >
-          <div style={{ transform: pos.above ? "translateY(-100%)" : undefined, paddingTop: pos.above ? 0 : 10, paddingBottom: pos.above ? 10 : 0 }}>{children}</div>
+          {children}
         </motion.div>
       )}
     </AnimatePresence>,

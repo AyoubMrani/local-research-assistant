@@ -39,8 +39,12 @@ export function Library({ projectId }: { projectId: string }) {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["sources", projectId] }),
   });
 
-  const onFiles = (list: FileList | null) => {
-    const files = Array.from(list ?? []);
+  const onFiles = (list: FileList | null, filterByType = false) => {
+    let files = Array.from(list ?? []);
+    if (filterByType) {
+      const exts = ACCEPT.split(",");
+      files = files.filter((f) => exts.some((x) => f.name.toLowerCase().endsWith(x)));
+    }
     if (files.length) upload.mutate(files);
   };
 
@@ -60,7 +64,7 @@ export function Library({ projectId }: { projectId: string }) {
       onDrop={(e) => {
         e.preventDefault();
         setDragging(false);
-        onFiles(e.dataTransfer.files);
+        onFiles(e.dataTransfer.files, true);
       }}
     >
       <Glass className="flex h-full flex-col rounded-[var(--radius-xl)]">
